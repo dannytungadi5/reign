@@ -28,6 +28,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/curves": "^1.9.7",
     "@tachibtc/tachi-sdk-ts": "^0.3.0",
+    "ethers": "^6.17.0",
     "viem": "^2.58.8",
     "zod": "^4.6.7"
   }
