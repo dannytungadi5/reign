@@ -1,0 +1,14 @@
+# Design decisions
+
+1. **Revert on deny, on both chains.** One uniform denial style keeps the runtime bytecode identical, which makes the bytecode-match proof possible.
+2. **No immutables in the guard.** Constructor values go to storage, so the runtime code does not depend on deploy arguments.
+3. **Guard is the only path to the vault.** The agent key cannot call the vault or change the policy.
+4. **policyHash = keccak256(exact file bytes).** No canonical JSON re-serialization to disagree about.
+5. **Four-way check every cycle** (ENS, two guards, HCS genesis), not only at startup, so a mid-run change is caught.
+6. **ENS failure is not pure fail-closed.** Three retries, then last-known-good with a stale flag. A down RPC must not kill a session. A real mismatch still refuses.
+7. **Attest before acting.** The decision hash and risk score go to HCS before the transaction, so the commitment is public before the outcome.
+8. **HCS prevHash hashes raw mirror-node bytes.** Makes the "verified" result deterministic.
+9. **Hold is a valid decision** (amount 0). The LLM may decline to act; the log records why.
+10. **HCS is evidence, not enforcement.** Enforcement lives in the guard.
+11. **Tachi quirks handled in code**: sign Tachi transactions without chainId, minimum fee 1 sat, manual gas limit for denied transactions.
+12. **Testnet scope.** The vault is a mock; amounts are accounting units (sats on Tachi, tinybars on Hedera).

@@ -1,0 +1,13 @@
+{
+  "period": "90d daily",
+  "start": "2026-09-06",
+  "end": "2026-12-03",
+  "reignFinal": 9.751,
+  "buyHoldFinal": 8.146,
+  "allB_final": 6.195,
+  "days": 89,
+  "moves": 85,
+  "deniedRisk": 4,
+  "holds": 0,
+  "note": "rule-based policy only; LLM sizing not backtested (non-deterministic). Not financial advice."
+}

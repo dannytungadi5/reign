@@ -1,0 +1,89 @@
+# Reign
+
+**The mandate reigns. The agent is reined in.**
+
+Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four before every action:
+
+1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
+2. the **PolicyGuard** contract on **Hedera testnet**
+3. the **PolicyGuard** contract on **Tachi Signet** (Bitcoin-anchored EVM)
+4. the genesis message of the **HCS audit topic**
+
+"Reign" has two meanings: to rule under a mandate, and to rein in the agent. Same word, same thesis.
+
+## Verify it in 60 seconds
+
+```bash
+git clone https://github.com/dannytungadi5/reign && cd reign && npm i
+npm run verify
+```
+
+This resolves `reign-agent.eth`, reads the policy hash, compares it with both guards and the HCS genesis, and recomputes the HCS hash chain from raw mirror-node bytes. Expected: `MANDATE MATCH` and `HCS hash chain VERIFIED`.
+
+Live dashboard (recomputes the chain in your browser): https://dannytungadi5.github.io/reign/dashboard/
+
+## What is deployed
+
+See `deployments.json`. Summary:
+
+| | Hedera testnet | Tachi Signet |
+|---|---|---|
+| PolicyGuard | `0xD432B225cdEAD7C0CbA204b459220afA89B6CacF` | `0x562531cc84fb85104234893ecc5627cbfa5d92ad` |
+| MockVault | `0xb01036984DF0d868B57F169E818ae88558ed9520` | `0xf2f855e15476302a340dff5e0ced291ddee30f94` |
+| Agent account | `0.0.11716925` | same EVM address `0xC3505824726780130BF103809507a128863a768c` |
+| Audit log | HCS topic `0.0.11716928` (submit key = agent key) | |
+
+**One key, two chains.** The agent key is secp256k1. Its Tachi EVM address equals its Ethereum address and its Hedera ECDSA account alias, so one identity works on all three.
+
+**Identical enforcement.** The same compiled artifact (solc 0.8.30, cancun, optimizer 200) is deployed on both chains. The guard has no immutables, so the runtime bytecode is byte-identical: `npm run verify:bytecode` compares Tachi `getEvmCode` with Hedera `eth_getCode` (guard 2158 bytes, keccak `0x513a7829...b6f9`).
+
+## How it works
+
+```
+every cycle:
+  ENS gate     resolve own record; compare ENS, Hedera guard, Tachi guard, HCS genesis
+               mismatch -> refuse, log "mandate-mismatch" to HCS
+               ENS RPC down -> 3 retries, then last-known-good with a stale flag
+  data         CoinGecko (cached, refuses to act on stale data)
+  risk         0.40 volatility + 0.30 liquidity + 0.30 momentum, 0-100 (agent/src/risk.mjs)
+  decision     LLM sizes the move inside the cap (temperature 0, model name logged);
+               on failure a deterministic rule fallback runs and is logged as "rule-fallback"
+  simulate     against the policy
+  attest       decision hash + risk score written to HCS BEFORE the transaction
+  execute      guard.proposeAndExecute(...)   the guard is the only path to the vault
+  log          result to HCS (hash-chained)
+```
+
+**Enforcement is onchain.** The guard reverts on a non-allowlisted target, an amount over the per-action cap, a daily cap breach, or a risk score at or above the threshold. The agent key cannot call the vault directly (`guard only`) and cannot change the policy (`not admin`). Denied attempts are sent with a manual gas limit so the reverted transaction really lands onchain.
+
+**HCS is evidence, not enforcement.** Each message carries `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. The genesis message has no `prevHash`. Hedera's own per-topic running hash complements this app-level chain.
+
+### policyHash
+
+`policyHash = keccak256(exact bytes of specs/policy.json)`. No re-serialization. Current value `0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d`.
+
+## Evidence of enforcement
+
+Hedera testnet (all in `deployments.json`, `hederaTestnet.demoTxs`): ALLOW-1 and ALLOW-2 succeed, DENY-TARGET, DENY-LIMIT and DENY-RISK revert onchain. The same five attempts were run on Tachi Signet.
+
+## MCP server
+
+`npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status), `getDecisionLog` and `verifyChain`.
+
+## Backtest
+
+`npm run backtest` replays the deterministic rule policy over 90 days of HBAR/USD daily data. Output in `specs/backtest-90d.json`. It does not cover LLM sizing (not deterministic). It is a sanity check, not financial advice.
+
+## Prize mapping
+
+- **ENS** (`reign-agent.eth`): the ENS record is load-bearing. The agent reads its own mandate from ENS every cycle and refuses to act on a mismatch.
+- **Hedera**: HCS hash-chained audit log with a submit-key-protected topic, plus the PolicyGuard and vault on Hedera testnet.
+- **Tachi**: the same guard on Tachi Signet, Tachi VTXOs paying for guarded EVM transactions signed by the agent key, allow and deny both onchain.
+
+## Honest limits
+
+- Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue.
+- The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
+- The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
+
+See `AI-USAGE.md` for how AI was used, `decisions.md` for design decisions, `specs/` and `prompts/`.

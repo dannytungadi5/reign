@@ -6,11 +6,16 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
-    "deploy:hedera": "hardhat run scripts/deploy-hedera.ts --network hederaTestnet",
-    "deploy:tachi": "tsx scripts/deploy-tachi.ts",
-    "demo": "tsx scripts/demo-attempts.ts",
-    "agent": "tsx agent/src/loop.ts",
-    "mcp": "tsx mcp-server/src/index.ts"
+    "deploy:hedera": "node scripts/deploy-hedera.mjs",
+    "deploy:tachi": "node scripts/deploy-tachi.mjs",
+    "demo:hedera": "node scripts/demo-hedera.mjs",
+    "demo:tachi": "node scripts/demo-attempts.mjs",
+    "agent": "node agent/run.mjs",
+    "agent:loop": "node agent/run.mjs --loop 30",
+    "mcp": "node mcp-server/src/server.mjs",
+    "verify": "node scripts/verify.mjs",
+    "verify:bytecode": "node scripts/verify-bytecode.mjs",
+    "backtest": "node scripts/backtest.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
