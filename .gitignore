@@ -5,7 +5,7 @@ notes/
 backups/
 strategy/
 cache/
-artifacts/
+
 typechain-types/
 coverage/
 .DS_Store
