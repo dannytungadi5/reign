@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reign - the mandate reigns, the agent is reined in</title>
+<style>
+:root{--bg:#0b0e14;--card:#131824;--ink:#e6e9f0;--mut:#8b93a7;--ok:#3ddc97;--bad:#ff5d6c;--acc:#7aa2ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,sans-serif}
+header{padding:22px 28px;border-bottom:1px solid #1f2637}h1{margin:0;font-size:24px}h1 small{color:var(--mut);font-weight:400;font-size:14px;margin-left:10px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px;padding:22px 28px}
+.card{background:var(--card);border:1px solid #1f2637;border-radius:12px;padding:18px}h2{margin:0 0 12px;font-size:16px;color:var(--acc)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed #1f2637}.row span:first-child{color:var(--mut)}
+code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}.ok{background:#12372a;color:var(--ok)}.bad{background:#3a1a20;color:var(--bad)}.wait{background:#222a3d;color:var(--mut)}
+.feed div{padding:8px 0;border-bottom:1px solid #1f2637;font-size:13px}.deny{color:var(--bad)}.allow{color:var(--ok)}
+</style></head><body>
+<header><h1>Reign <small>reign-agent.eth &middot; The mandate reigns. The agent is reined in.</small></h1></header>
+<main>
+<section class="card" id="p1"><h2>1. Identity and mandate</h2><div id="mandate">loading...</div></section>
+<section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
+<section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
+</main>
+<script type="module">
+import { ethers } from 'https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm';
+const dep = await (await fetch('../deployments.json')).json();
+const H = dep.hederaTestnet, T = dep.tachiSignet;
+const $ = (id) => document.getElementById(id);
+const badge = (ok, t) => `<span class="badge ${ok ? 'ok' : 'bad'}">${t}</span>`;
+const row = (k, v) => `<div class="row"><span>${k}</span><span>${v}</span></div>`;
+const hs = (a) => `https://hashscan.io/testnet/contract/${a}`;
+const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
+const sp = new ethers.JsonRpcProvider('https://ethereum-sepolia-rpc.publicnode.com');
+async function mandate() {
+  const reg = new ethers.Contract('0x67b728a792e789a8978b30cf1b3b641f19354b43', ['function getResolver(string) view returns (address)'], sp);
+  const resolver = await reg.getResolver('reign-agent');
+  const res = new ethers.Contract(resolver, ['function text(bytes32,string) view returns (string)'], sp);
+  const ens = (await res.text(ethers.namehash('reign-agent.eth'), 'reign.policyHash')).toLowerCase();
+  const gh = (await new ethers.Contract(H.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash()).toLowerCase();
+  const gen = JSON.parse(atob((await (await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${H.hcsTopic}/messages/1`)).json()).message)).policyHash.toLowerCase();
+  const code = ethers.keccak256(await hp.getCode(H.guard));
+  const all = ens === gh && gh === gen;
+  $('mandate').innerHTML =
+    row('policy hash', `<code>${ens}</code>`) +
+    row('ENS = Hedera guard = HCS genesis', badge(all, all ? 'match' : 'MISMATCH')) +
+    row('Hedera guard', `<a href="${hs(H.guard)}"><code>${H.guard}</code></a>`) +
+    row('Tachi guard', `<code>${T.guard}</code>`) +
+    row('bytecode match (Tachi vs Hedera)', badge(code === T.guardCodeHash, code === T.guardCodeHash ? 'identical' : 'DIFFERENT')) +
+    row('HCS topic', `<a href="https://hashscan.io/testnet/topic/${H.hcsTopic}">${H.hcsTopic}</a>`) +
+    row('mandate spec', `<a href="https://github.com/dannytungadi5/reign/blob/main/specs/policy.json">specs/policy.json</a>`);
+}
+const sha = async (u8) => '0x' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', u8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function chain() {
+  let url = `https://testnet.mirrornode.hedera.com/api/v1/topics/${H.hcsTopic}/messages?limit=100&order=asc`, msgs = [];
+  while (url) { const j = await (await fetch(url)).json(); msgs.push(...j.messages); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
+  const raw = msgs.map((m) => Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0)));
+  let ok = true; for (let i = 1; i < raw.length; i++) { if (JSON.parse(new TextDecoder().decode(raw[i])).prevHash !== await sha(raw[i - 1])) { ok = false; break; } }
+  $('chain').innerHTML = `<span>hash chain (recomputed in your browser, ${msgs.length} msgs)</span>${badge(ok, ok ? 'verified' : 'BROKEN')}`;
+  $('feed').innerHTML = raw.slice(1).reverse().map((r, i) => { const o = JSON.parse(new TextDecoder().decode(r));
+    if (o.event === 'attestation') return `<div>#${msgs.length - i} attestation: risk <b>${o.risk.score}</b>, ${o.action.toB ? 'to B' : 'to A'} ${o.action.amount}, model <code>${o.model}</code>, sim <b class="${o.policy.simulated}">${o.policy.simulated}</b></div>`;
+    if (o.event === 'result') return `<div>#${msgs.length - i} result: <b class="${o.policy.result}">${o.policy.result}</b> (${o.policy.rule}) ${o.status} ${o.txHash ? `<a href="https://hashscan.io/testnet/transaction/${o.txHash}"><code>${o.txHash.slice(0, 12)}...</code></a>` : ''}</div>`;
+    return `<div>#${msgs.length - i} ${o.event}</div>`; }).join('');
+}
+function enf() {
+  const d = H.demoTxs;
+  $('enf').innerHTML = Object.entries(d).map(([k, v]) => row(k, `${badge(v.status === 1, v.status === 1 ? 'allowed' : 'reverted')} <a href="https://hashscan.io/testnet/transaction/${v.hash}"><code>${v.hash.slice(0, 14)}...</code></a>`)).join('') +
+    row('Tachi Signet', `<a href="https://signet.tachibtcscan.com"><code>${T.guard}</code></a>`);
+}
+enf(); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => $('chain').textContent = 'error: ' + e.message);
+</script></body></html>

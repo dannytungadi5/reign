@@ -20,8 +20,10 @@
   },
   "dependencies": {
     "@hiero-ledger/sdk": "^2.91.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/curves": "^1.9.7",
     "@tachibtc/tachi-sdk-ts": "^0.3.0",
-    "viem": "^2.58.8"
+    "viem": "^2.58.8",
+    "zod": "^4.6.7"
   }
 }

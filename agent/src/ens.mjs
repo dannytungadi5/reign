@@ -8,6 +8,13 @@ const pub = createPublicClient({ chain: sepolia, transport: http(process.env.SEP
 const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
 import { namehash } from 'viem';
 let lastGood = null;
+// Tachi guard policyHash via the Tachi daemon. If Tachi is unreachable the gate runs DEGRADED (Hedera-only) and says so.
+export async function tachiGuardHash(dep) {
+  const { TachiClient } = await import('@tachibtc/tachi-sdk-ts');
+  const c = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
+  const r = await c.evmCall({ from: dep.hederaTestnet.evmAddress.toLowerCase(), to: dep.tachiSignet.guard, data: ethers.id('policyHash()').slice(2, 10) });
+  return r.return_data;
+}
 export async function ensGate({ dep, tachiRpcGuardHash }) {
   const res = { ens: null, hederaGuard: null, tachiGuard: null, hcsGenesis: null, stale: false };
   try {
@@ -25,7 +32,7 @@ export async function ensGate({ dep, tachiRpcGuardHash }) {
   } catch (e) { if (lastGood) { res.ens = lastGood; res.stale = true; } else return { ok: false, reason: 'ens-unreachable', ...res }; }
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   res.hederaGuard = (await new ethers.Contract(dep.hederaTestnet.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash()).toLowerCase();
-  res.tachiGuard = tachiRpcGuardHash ? (await tachiRpcGuardHash()).toLowerCase() : null;
+  try { res.tachiGuard = (await (tachiRpcGuardHash ? tachiRpcGuardHash() : tachiGuardHash(dep))).toLowerCase(); } catch (e) { res.tachiGuard = null; res.degraded = 'tachi-unreachable'; }
   const g = (await readTopic(dep.hederaTestnet.hcsTopic))[0];
   res.hcsGenesis = g ? JSON.parse(g.raw.toString()).policyHash.toLowerCase() : null;
   const set = [res.ens, res.hederaGuard, res.hcsGenesis, ...(res.tachiGuard ? [res.tachiGuard] : [])].map((x) => x.toLowerCase());

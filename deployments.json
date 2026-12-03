@@ -3,7 +3,9 @@
   "policyUri": "specs/policy.json",
   "tachiSignet": {
     "vault": "0xf2f855e15476302a340dff5e0ced291ddee30f94",
-    "guard": "0x562531cc84fb85104234893ecc5627cbfa5d92ad"
+    "guard": "0x562531cc84fb85104234893ecc5627cbfa5d92ad",
+    "guardCodeHash": "0x513a7829c940390343a89ad0cd53fc81141895a1d2d8808e32e2d8354471b6f9",
+    "vaultCodeHash": "0x99bb59bb4d4ef7b18ab5c6dbb268d93335ed8cacecca6430bf6c9817d0a430bf"
   },
   "hederaTestnet": {
     "account": "0.0.11716925",
@@ -34,5 +36,6 @@
       }
     }
   },
-  "ens": "reign-agent.eth (Sepolia)"
+  "ens": "reign-agent.eth (Sepolia)",
+  "ensResolver": "0xC069a3f2eC6e910DC658d68D0Af669847318e241"
 }
