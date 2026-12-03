@@ -1,0 +1,21 @@
+{
+  "name": "reign",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reign - an agent that reigns over its vault, only within the public mandate written onchain. The mandate reigns. The agent is reined in.",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:hedera": "hardhat run scripts/deploy-hedera.ts --network hederaTestnet",
+    "deploy:tachi": "tsx scripts/deploy-tachi.ts",
+    "demo": "tsx scripts/demo-attempts.ts",
+    "agent": "tsx agent/src/loop.ts",
+    "mcp": "tsx mcp-server/src/index.ts"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "hardhat": "^2.30.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.3"
+  }
+}
