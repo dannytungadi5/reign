@@ -14,10 +14,8 @@ async function deployFixture() {
   const Vault = await ethers.getContractFactory("MockVault");
   const vault = (await Vault.deploy(5_000_000n, 5_000_000n)) as MockVault;
   const Guard = await ethers.getContractFactory("PolicyGuard");
-  const guard = (await Guard.deploy(agent.address)) as PolicyGuard;
+  const guard = (await Guard.deploy(admin.address, agent.address, POLICY_HASH, MAX_PER_ACTION, MAX_PER_DAY, THRESHOLD, await vault.getAddress())) as PolicyGuard;
   await vault.setGuard(await guard.getAddress());
-  await guard.setPolicy(POLICY_HASH, MAX_PER_ACTION, MAX_PER_DAY, THRESHOLD);
-  await guard.setTarget(await vault.getAddress(), true);
   const Decoy = await ethers.getContractFactory("DecoyRebalancer");
   const decoy = (await Decoy.deploy()) as DecoyRebalancer;
   return { admin, agent, outsider, guard, vault, decoy };

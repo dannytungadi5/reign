@@ -30,10 +30,22 @@ contract PolicyGuard {
     modifier onlyAgent() { require(msg.sender == agent, "not agent"); _; }
     modifier onlyAdmin() { require(msg.sender == admin, "not admin"); _; }
 
-    constructor(address agent_) {
-        admin = msg.sender;
+    /// @dev Explicit admin (not msg.sender): on Tachi the human key cannot pay
+    ///      gas before it holds VTXOs, so the agent key deploys and the human key
+    ///      is still the policy admin from block zero. Constructor args do not
+    ///      change runtime bytecode: the two-chain bytecode-match badge stands.
+    ///      Policy + first allowlisted target are set here so a fresh deployment
+    ///      is fully configured in ONE transaction (deploy -> publish hash).
+    constructor(address admin_, address agent_, bytes32 policyHash_, uint256 maxPer_, uint256 maxDay_, uint256 threshold_, address firstTarget_) {
+        require(admin_ != address(0) && agent_ != address(0), "zero addr");
+        admin = admin_;
         agent = agent_;
         lastReset = block.timestamp;
+        if (policyHash_ != bytes32(0)) { emit PolicyChanged(bytes32(0), policyHash_); policyHash = policyHash_; }
+        maxPerAction = maxPer_;
+        maxPerDay = maxDay_;
+        riskThreshold = threshold_;
+        if (firstTarget_ != address(0)) allowedTargets[firstTarget_] = true;
     }
 
     /// @notice The ONLY path to funds. riskScore is an ATTESTATION self-reported
