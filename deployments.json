@@ -1,0 +1,38 @@
+{
+  "policyHash": "0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d",
+  "policyUri": "specs/policy.json",
+  "tachiSignet": {
+    "vault": "0xf2f855e15476302a340dff5e0ced291ddee30f94",
+    "guard": "0x562531cc84fb85104234893ecc5627cbfa5d92ad"
+  },
+  "hederaTestnet": {
+    "account": "0.0.11716925",
+    "evmAddress": "0xC3505824726780130BF103809507a128863a768c",
+    "vault": "0xb01036984DF0d868B57F169E818ae88558ed9520",
+    "guard": "0xD432B225cdEAD7C0CbA204b459220afA89B6CacF",
+    "hcsTopic": "0.0.11716928",
+    "demoTxs": {
+      "ALLOW-1": {
+        "hash": "0xbb5a352d95895ba271619de482d32f57b23e3219afc50c0dd07923f75d3e98d4",
+        "status": 1
+      },
+      "DENY-TARGET": {
+        "hash": "0xea72fc8ead166c4d2ccc04326f408da21460f2b818a52fa952d45a3e38c4a7f5",
+        "status": 0
+      },
+      "DENY-LIMIT": {
+        "hash": "0xa0216140eee0c8f2c2b699383a25a28845887d3b7559dd3f87d9146f5e8a185f",
+        "status": 0
+      },
+      "DENY-RISK": {
+        "hash": "0xde5073cde8f358fb0d453738b07c6061caea33d441748ede3cad252a2e5d37e7",
+        "status": 0
+      },
+      "ALLOW-2": {
+        "hash": "0x372f0234d551f37e3fcd1808944c89f18f9a43d9632ac6e41ff5866b2db37eac",
+        "status": 1
+      }
+    }
+  },
+  "ens": "reign-agent.eth (Sepolia)"
+}

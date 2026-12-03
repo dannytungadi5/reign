@@ -17,5 +17,11 @@
     "hardhat": "^2.30.0",
     "tsx": "^4.23.15",
     "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@noble/curves": "^1.9.7",
+    "@tachibtc/tachi-sdk-ts": "^0.3.0",
+    "viem": "^2.58.8"
   }
 }
