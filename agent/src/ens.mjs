@@ -1,0 +1,34 @@
+// ENS gate: resolve our own record every cycle and compare 3 sources (ENS, guards on both chains, HCS genesis).
+import { createPublicClient, http, parseAbi } from 'viem';
+import { sepolia } from 'viem/chains';
+import { ethers } from 'ethers';
+import { readTopic } from './hcs.mjs';
+const REGISTRY = '0x67b728a792e789a8978b30cf1b3b641f19354b43'; // ENSv2 Sepolia ETHRegistry (resolver is read from it, not hardcoded)
+const pub = createPublicClient({ chain: sepolia, transport: http(process.env.SEPOLIA_RPC || 'https://ethereum-sepolia-rpc.publicnode.com') });
+const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
+import { namehash } from 'viem';
+let lastGood = null;
+export async function ensGate({ dep, tachiRpcGuardHash }) {
+  const res = { ens: null, hederaGuard: null, tachiGuard: null, hcsGenesis: null, stale: false };
+  try {
+    let err;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const resolver = await pub.readContract({ address: REGISTRY, abi: parseAbi(['function getResolver(string label) view returns (address)']), functionName: 'getResolver', args: ['reign-agent'] });
+        res.resolver = resolver;
+        res.ens = await pub.readContract({ address: resolver, abi: textAbi, functionName: 'text', args: [namehash('reign-agent.eth'), 'reign.policyHash'] });
+        err = null; break;
+      } catch (e) { err = e; }
+    }
+    if (err) throw err;
+    lastGood = res.ens;
+  } catch (e) { if (lastGood) { res.ens = lastGood; res.stale = true; } else return { ok: false, reason: 'ens-unreachable', ...res }; }
+  const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
+  res.hederaGuard = (await new ethers.Contract(dep.hederaTestnet.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash()).toLowerCase();
+  res.tachiGuard = tachiRpcGuardHash ? (await tachiRpcGuardHash()).toLowerCase() : null;
+  const g = (await readTopic(dep.hederaTestnet.hcsTopic))[0];
+  res.hcsGenesis = g ? JSON.parse(g.raw.toString()).policyHash.toLowerCase() : null;
+  const set = [res.ens, res.hederaGuard, res.hcsGenesis, ...(res.tachiGuard ? [res.tachiGuard] : [])].map((x) => x.toLowerCase());
+  const ok = set.every((x) => x === set[0]);
+  return { ok, reason: ok ? 'match' : 'mandate-mismatch', ...res };
+}

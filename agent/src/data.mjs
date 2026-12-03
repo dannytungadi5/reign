@@ -1,0 +1,20 @@
+// Live market data (CoinGecko public REST) with a file cache and a hard staleness limit.
+import fs from 'fs';
+const CACHE = process.env.REIGN_CACHE || '/tmp/reign-data-cache.json';
+export const STALE_MAX_MS = Number(process.env.STALE_MAX_MS || 30 * 60 * 1000);
+export async function fetchLiveData({ coin = 'hedera-hashgraph' } = {}) {
+  try {
+    const r = await fetch(`https://api.coingecko.com/api/v3/coins/${coin}/market_chart?vs_currency=usd&days=30&interval=daily`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('coingecko ' + r.status);
+    const j = await r.json();
+    const m = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_ids=usd&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`, { signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => ({}));
+    const d = { fetchedAt: Date.now(), prices: j.prices.map((p) => p[1]), volumes: j.total_volumes.map((p) => p[1]), spot: m[coin] || null };
+    fs.writeFileSync(CACHE, JSON.stringify(d));
+    return { ...d, age: 0, source: 'live' };
+  } catch (e) {
+    if (!fs.existsSync(CACHE)) throw e;
+    const d = JSON.parse(fs.readFileSync(CACHE, 'utf8'));
+    return { ...d, age: Date.now() - d.fetchedAt, source: 'cache', error: String(e.message) };
+  }
+}
+export const isStale = (d) => d.age > STALE_MAX_MS;

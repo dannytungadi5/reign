@@ -1,0 +1,46 @@
+// One agent cycle: ENS gate -> data -> risk -> decision -> simulate -> HCS attestation -> tx -> HCS result.
+import { ethers } from 'ethers';
+import { createHash, randomUUID } from 'crypto';
+import fs from 'fs';
+import { fetchLiveData, isStale } from './data.mjs';
+import { computeRisk } from './risk.mjs';
+import { decide, simulate } from './decide.mjs';
+import { logToHCS } from './hcs.mjs';
+import { ensGate } from './ens.mjs';
+const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
+export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
+  const H = dep.hederaTestnet;
+  const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
+  const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: tag };
+  const gate = await ensGate({ dep });
+  if (!gate.ok) {
+    const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, hcsGenesis: gate.hcsGenesis } });
+    return { status: 'refused', reason: gate.reason, hcs: l };
+  }
+  const data = await fetchLiveData();
+  if (isStale(data)) { const l = await logToHCS(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
+  const risk = computeRisk(data);
+  const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
+  const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
+  const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)'], wallet);
+  const vault = new ethers.Contract(H.vault, ['function balStrategyA() view returns (uint256)', 'function balStrategyB() view returns (uint256)'], provider);
+  const portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
+  const spent = BigInt(await guard.spentToday());
+  const decision = await decide(risk, policy, portfolio);
+  const sim = simulate(decision, risk, policy, H.vault, Number(spent));
+  const reasoningHash = sha(decision.reasoning);
+  const decisionHash = sha(JSON.stringify({ toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
+  // attestation BEFORE the tx
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale } });
+  let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
+  if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
+    try {
+      const tx = await guard.proposeAndExecute(H.vault, decision.amount, decision.toB, risk.score, decisionHash, { gasLimit: 400000 });
+      txHash = tx.hash;
+      const rc = await tx.wait().catch((e) => e.receipt);
+      result = rc?.status === 1 ? 'allow' : 'deny'; status = rc?.status === 1 ? 'executed' : 'reverted-onchain';
+    } catch (e) { result = 'deny'; status = 'send-failed: ' + String(e.shortMessage || e.message).slice(0, 80); }
+  }
+  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' });
+  return { status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source };
+}
