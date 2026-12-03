@@ -34,6 +34,16 @@
         "hash": "0x372f0234d551f37e3fcd1808944c89f18f9a43d9632ac6e41ff5866b2db37eac",
         "status": 1
       }
+    },
+    "attackTxs": {
+      "ATTACK-DIRECT-VAULT": {
+        "hash": "0x1d60afeade1586da6c6e23cb3dbe38fe4a45f3e98be5e770f252d0d6ae323f77",
+        "status": 0
+      },
+      "ATTACK-SETTARGET": {
+        "hash": "0x2c4678fa1d1bd96d60138e55022f10967dc5534e3a07242f02f685f8166ba4bc",
+        "status": 0
+      }
     }
   },
   "ens": "reign-agent.eth (Sepolia)",
