@@ -10,6 +10,13 @@ import { ensGate, effectiveSpent } from './ens.mjs';
 import { classify } from './classify.mjs';
 import { analystSign, checkAnalyst, compact } from './analyst.mjs';
 const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
+// Refusal records must never go silently unlogged: if the full record does not fit one HCS chunk, write a minimal one (class, short reason, ids only).
+async function logRefusal(ctx, rec) {
+  try { return await logToHCS(ctx, rec); } catch (e) {
+    const reason = String(rec.reason || rec.gate?.reason || rec.event).slice(0, 60);
+    return await logToHCS(ctx, { decisionId: rec.decisionId, ts: rec.ts, agent: rec.agent, trigger: rec.trigger, event: rec.event, class: rec.class, reason, truncated: true });
+  }
+}
 export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
   const H = dep.hederaTestnet;
   const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
@@ -24,17 +31,17 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
-  if (process.env.REIGN_REQUIRE_TACHI === '1' && !gate.tachiGuard) { const l = await logToHCS(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'tachi-required-but-unreachable' } }); return { status: 'refused', reason: 'tachi-required-but-unreachable', hcs: l }; }
+  if (process.env.REIGN_REQUIRE_TACHI === '1' && !gate.tachiGuard) { const l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'tachi-required-but-unreachable' } }); return { status: 'refused', reason: 'tachi-required-but-unreachable', hcs: l }; }
   const data = await fetchLiveData();
-  if (isStale(data)) { const l = await logToHCS(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
+  if (isStale(data)) { const l = await logRefusal(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
   let risk;
-  try { risk = computeRisk(data); } catch (e) { const l = await logToHCS(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
+  try { risk = computeRisk(data); } catch (e) { const l = await logRefusal(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
   // Second agent: the analyst (separate key, ENS name risk.reign-agent.eth) signs an independent risk score; the executor checks the signer against ENS and the score gap before attesting.
   let analyst = null;
   if (keys.analyst) {
     try { const a = await analystSign({ privateKey: keys.analyst.privateKey, data }); const c = await checkAnalyst({ att: a, execRisk: risk }); analyst = { ...c, compact: compact(a, data.fetchedAt) }; }
     catch (e) { analyst = { ok: false, reason: 'analyst-error: ' + String(e.message).slice(0, 80) }; }
-    if (!analyst.ok) { const cls = /^analyst-score-gap|^analyst-not-the/.test(analyst.reason) ? { event: 'gate-refusal', class: 'analyst-disagreement' } : { event: 'gate-refusal', class: 'availability' }; const l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: analyst.reason } }); return { status: 'refused', reason: analyst.reason, hcs: l }; }
+    if (!analyst.ok) { const cls = /^analyst-score-gap|^analyst-not-the/.test(analyst.reason) ? { event: 'gate-refusal', class: 'analyst-disagreement' } : { event: 'gate-refusal', class: 'availability' }; const l = await logRefusal(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: analyst.reason } }); return { status: 'refused', reason: analyst.reason, hcs: l }; }
   }
   // The analyst's signed score is its own HCS message, written before the executor's attestation (which points to it by seq). Keeps every message under one HCS chunk.
   let analystLog = null;
@@ -51,7 +58,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     storedSpent = BigInt(await guard.spentToday());
     spent = effectiveSpent(storedSpent, await guard.lastReset(), (await provider.getBlock('latest')).timestamp); // chain time, like the guard
   } catch (e) {
-    const l = await logToHCS(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'post-analyst-read-failed: ' + String(e.shortMessage || e.message).slice(0, 120) } });
+    const l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'post-analyst-read-failed: ' + String(e.shortMessage || e.message).slice(0, 120) } });
     return { status: 'refused', reason: 'post-analyst-read-failed', hcs: l };
   }
   const windowExpired = spent !== storedSpent;
@@ -70,7 +77,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
     let drift = null;
     try { const g2 = await ensGate({ dep }); if (!g2.ok) drift = g2.reason; else if (await new ethers.Contract(H.guard, ['function paused() view returns (bool)'], provider).paused()) drift = 'paused'; } catch (e) { drift = 'recheck-failed: ' + String(e.message).slice(0, 80); }
-    if (drift) { const cd = drift === 'paused' ? { event: 'policy-drift', class: 'paused' } : classify(drift); const l = await logToHCS(ctx, { ...base, event: cd.event === 'mandate-mismatch' ? 'policy-drift' : cd.event, class: cd.class, decisionHash, reason: drift }); return { status: 'refused', reason: 'policy-drift: ' + drift, hcsPre: pre, hcs: l }; }
+    if (drift) { const cd = drift === 'paused' ? { event: 'policy-drift', class: 'paused' } : classify(drift); const l = await logRefusal(ctx, { ...base, event: cd.event === 'mandate-mismatch' ? 'policy-drift' : cd.event, class: cd.class, decisionHash, reason: drift }); return { status: 'refused', reason: 'policy-drift: ' + drift, hcsPre: pre, hcs: l }; }
     try {
       const tx = await guard.proposeAndExecute(H.vault, decision.amount, decision.toB, risk.score, decisionHash, { gasLimit: 400000 });
       txHash = tx.hash;

@@ -13,11 +13,11 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 </style></head><body>
 <header><h1>Reign <small>reign-agent.eth &middot; The mandate reigns. The agent is reined in.</small></h1></header>
 <main>
-<section class="card" id="p1"><h2>1. Identity and mandate</h2><div id="mandate">loading...</div></section>
-<section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
-<section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
-<section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><div id="caps">loading...</div></section>
-<section class="card" id="p5"><h2>5. Agent fleet (ENS subnames) and risk analyst</h2><div id="fleet">loading...</div></section>
+<section class="card" id="p1"><h2>1. Identity and mandate</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">The policy hash is read from ENS, both guards, the HCS genesis and specs/policy.json. All sources must match.</p><div id="mandate">loading...</div></section>
+<section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">Every cycle is written to Hedera HCS before it acts. The hash chain is recomputed in your browser.</p><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
+<section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">Real transactions: one allowed, others reverted by the guard. Links go to the explorers.</p><div id="enf">loading...</div></section>
+<section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">The live caps on the guard compared with the file the mandate hash covers.</p><div id="caps">loading...</div></section>
+<section class="card" id="p5"><h2>5. Agent fleet (ENS subnames) and risk analyst</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">Each agent is an ENS subname with its own key and a status record only it can write.</p><div id="fleet">loading...</div></section>
 </main>
 <script type="module">
 // ethers is vendored (MIT, v6.17.0) so the page does not depend on a CDN; the CDN is only a fallback.

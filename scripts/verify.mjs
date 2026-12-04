@@ -154,7 +154,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
       const aa = msgs.filter((x) => x.event === 'analyst-attestation' && x.analyst), atts = msgs.filter((x) => x.event === 'attestation'); let okA = 0, badA = 0, linked = 0, orphanA = 0;
       if (aa.length) { const ensA = (await urAddr(ANALYST_NAME)).toLowerCase();
         for (const x of aa) { let who = null; try { who = ethers.verifyMessage(payloadFromCompact(x.analyst), x.analyst.sig).toLowerCase(); } catch {} const att = atts.find((y) => y.analystSeq === x.seq && y.seq > x.seq);
-          if (who === ensA && !att && !atts.some((y) => y.analystSeq === x.seq)) { orphanA++; console.log('analyst attestation at seq', x.seq, 'is correctly signed but no executor attestation points to it (the cycle aborted after the analyst step)'); }
+          if (who === ensA && !att && !atts.some((y) => y.analystSeq === x.seq)) { orphanA++; console.log('analyst attestation at seq', x.seq, 'is correctly signed but no executor attestation points to it (' + (msgs.some((y) => y.event === 'gate-refusal' && y.decisionId === x.decisionId && y.seq > x.seq) ? 'aborted: a gate-refusal for the same decision follows' : 'the cycle stopped after the analyst step') + ')'); }
           else if (who === ensA && att && Math.abs(x.analyst.score - att.risk.score) <= MAX_SCORE_GAP) { okA++; linked++; } else { badA++; console.log('ANALYST ATTESTATION NOT VALID/LINKED at seq', x.seq); } } }
       console.log('risk analyst (risk.reign-agent.eth, separate key): signed attestations', okA, 'valid and linked to an executor attestation,', orphanA, 'valid but orphaned by an aborted cycle,', badA, 'invalid;', atts.length - atts.filter((y) => y.analystSeq).length, 'attestations without an analyst (before the analyst existed, or scripted Tachi scenes)');
       if (badA) summary.bad += badA;
@@ -194,6 +194,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (globalThis.__tachiLinksUnchecked) notChecked.push('Tachi attestation links (read failed)');
   if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');
   console.log('SUMMARY checked:', checked.join(', '));
+  console.log('NOTE inner calldata: the v1 guard builds the vault call itself from the declared amount; verify does not (and cannot) check calldata beyond the declared fields.');
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');

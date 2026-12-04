@@ -103,7 +103,7 @@ Example (the endpoint answers streamable HTTP, JSON-RPC):
 curl -s -X POST https://reign-46bf.onrender.com/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getPolicy","arguments":{}}}'
 ```
 
-Behind a proxy only: the rate limit keys on the last `X-Forwarded-For` entry; run it behind a proxy you control (Render does this), or the limit can be spoofed.
+Behind a proxy only: the rate limit keys on the last `X-Forwarded-For` entry; run it behind a proxy you control (Render does this), or the limit can be spoofed. Without a proxy set `REIGN_TRUST_PROXY=0`: the header is then ignored and the socket address is used.
 
 ## Backtest
 

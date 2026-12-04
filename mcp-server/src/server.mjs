@@ -56,7 +56,7 @@ http.createServer(async (req, res) => {
     if (req.url === '/health') { res.end('ok'); return; }
     const path = req.url.split('?')[0];
     if (path !== '/mcp' && path !== '/mcp/') { res.statusCode = 404; res.end(); return; }
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim() // last hop is the one the platform proxy appended; the first can be client-supplied;
+    const ip = String((process.env.REIGN_TRUST_PROXY !== '0' && req.headers['x-forwarded-for']) || req.socket.remoteAddress || '').split(',').pop().trim() // last hop is the one the platform proxy appended; the first can be client-supplied;
     if (limited(ip)) { res.statusCode = 429; res.end('rate limited'); return; }
     if (Number(req.headers['content-length'] || 0) > MAX_BODY) { res.statusCode = 413; res.end('body too large'); return; }
     let body = ''; let size = 0;
