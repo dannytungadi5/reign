@@ -84,3 +84,39 @@ test('tachi-cycle marks the result as logged only after the write succeeds', asy
   const w = src.indexOf('post = await logToHCS(ctx, resRec)'), f = src.indexOf('resultLogged = true', w);
   assert.ok(w > 0 && f > w && src.indexOf('resultLogged = true') === f, 'resultLogged must not be set before the result write');
 });
+import { checkTachiReceipt, TOPIC_PROPOSED, TOPIC_ALLOWED } from '../agent/src/tachilink.mjs';
+import { ethers as __e } from 'ethers';
+import fs from 'fs';
+{
+  const G = '0x562531cc84fb85104234893ecc5627cbfa5d92ad', V = '0xf2f855e15476302a340dff5e0ced291ddee30f94', DH = '0x' + 'ab'.repeat(32);
+  const id = '0x' + '00'.repeat(31) + '04';
+  const data = __e.AbiCoder.defaultAbiCoder().encode(['address', 'uint256', 'uint256'], [V, 400000n, 35n]);
+  const rc = () => ({ status: 1, to: G, logs: [{ address: G, topics: [TOPIC_PROPOSED, id], data }, { address: G, topics: [TOPIC_ALLOWED, id], data: DH }] });
+  const att = { action: { target: V, amount: '400000', toB: true }, risk: { score: 35 } };
+  const m = { decisionHash: DH };
+  test('Tachi receipt binding: matching guard events pass and count as bound', () => {
+    const r = checkTachiReceipt(rc(), att, m, G); assert.deepEqual(r.why, []); assert.equal(r.logsBound, true); assert.equal(r.toBound, true);
+  });
+  test('Tachi receipt binding: amount, target, score, decisionHash, destination and missing events are all caught', () => {
+    assert.ok(checkTachiReceipt(rc(), { ...att, action: { ...att.action, amount: '400001' } }, m, G).why.length);
+    assert.ok(checkTachiReceipt(rc(), { ...att, action: { ...att.action, target: G } }, m, G).why.length);
+    assert.ok(checkTachiReceipt(rc(), { ...att, risk: { score: 36 } }, m, G).why.length);
+    assert.ok(checkTachiReceipt(rc(), att, { decisionHash: '0x' + 'cd'.repeat(32) }, G).why.length);
+    assert.ok(checkTachiReceipt({ ...rc(), to: V }, att, m, G).why.length);
+    assert.ok(checkTachiReceipt({ ...rc(), logs: [] }, att, m, G).why.length);
+    assert.ok(checkTachiReceipt({ ...rc(), logs: rc().logs.map((l) => ({ ...l, address: V })) }, att, m, G).why.length);
+  });
+  test('Tachi receipt binding: a revert is bound to the guard address only, and a wrong destination is caught', () => {
+    const r = checkTachiReceipt({ status: 0, to: G, logs: [] }, att, m, G); assert.deepEqual(r.why, []); assert.equal(r.logsBound, false); assert.equal(r.toBound, true);
+    assert.ok(checkTachiReceipt({ status: 0, to: V, logs: [] }, att, m, G).why.length);
+  });
+}
+test('Tachi cycle: a failed reasoning-record is declared (reasoning-missing record and reasoningPublished:false on every result path)', () => {
+  const s = fs.readFileSync(new URL('../scripts/tachi-cycle.mjs', import.meta.url), 'utf8');
+  assert.ok(s.includes("event: 'reasoning-missing'"));
+  assert.equal((s.match(/reasoningPublished \? \{\} : \{ reasoningPublished: false \}/g) || []).length, 3);
+});
+test('cycle attestation records the data source, and verify accepts --skip-live-gate as an alias', () => {
+  assert.ok(fs.readFileSync(new URL('../agent/src/cycle.mjs', import.meta.url), 'utf8').includes('dataSource: data.source, inputs'));
+  assert.ok(fs.readFileSync(new URL('../scripts/verify.mjs', import.meta.url), 'utf8').includes("'--skip-live-gate'"));
+});

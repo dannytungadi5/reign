@@ -1,13 +1,20 @@
 // 60-second judge path: resolve ENS -> read policyHash -> compare with both guards, the HCS genesis and the local specs/policy.json bytes
 // -> compare the guards' onchain limits with policy.json -> recompute the HCS hash chain.
 import fs from 'fs';
+import { execSync } from 'child_process';
 import { ethers } from 'ethers';
 import { ensGate } from '../agent/src/ens.mjs';
 import { readTopic, verifyChain } from '../agent/src/hcs.mjs';
 import { classify } from '../agent/src/classify.mjs';
+import { checkTachiReceipt } from '../agent/src/tachilink.mjs';
 import { createHash as __ch } from 'crypto';
 const sha256hex = (t) => '0x' + __ch('sha256').update(String(t ?? '')).digest('hex');
-const EVIDENCE_ONLY = process.argv.includes('--evidence-only');
+// --skip-live-gate is the clearer name; --evidence-only stays as an alias.
+const EVIDENCE_ONLY = process.argv.includes('--evidence-only') || process.argv.includes('--skip-live-gate');
+// --json-out=<file> writes a machine-readable summary of this run (evidence/verify-latest.json is what the dashboard shows).
+const JSON_OUT = (process.argv.find((a) => a.startsWith('--json-out=')) || '').slice('--json-out='.length) || null;
+globalThis.__ev = {};
+if (JSON_OUT) { const __exit = process.exit.bind(process); process.exit = (code) => { try { const ev = globalThis.__ev; let parent = null; try { parent = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch {} fs.writeFileSync(JSON_OUT, JSON.stringify({ generatedAt: new Date().toISOString(), repoHead: parent, exitCode: code ?? 0, result: code === 0 ? 'VERIFIED' : code === 2 ? 'INCOMPLETE' : 'BROKEN', ...ev, note: 'Snapshot of one run. Re-run npm run verify for the current state; the HCS log keeps growing with every scheduled cycle.' }, null, 2) + '\n'); } catch {} __exit(code); }; }
 for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('COULD NOT VERIFY (availability: ' + String(e?.message ?? e).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); });
 let summary = { linked: 0, bad: 0, unverified: 0 }; // declared first: the ENS/EAC block below updates it
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
@@ -90,6 +97,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   const sha = (x) => '0x' + createHash('sha256').update(x).digest('hex');
   const raw = await readTopic(dep.hederaTestnet.hcsTopic);
   const msgs = raw.map((m) => { try { return { ...JSON.parse(m.raw.toString()), seq: Number(m.seq), cts: Number(m.ts) }; } catch { return { seq: Number(m.seq) }; } });
+  { const rs = msgs.filter((x) => x.event === 'result' && x.chain !== 'tachi-signet'); globalThis.__ev.hcs = { messages: msgs.length, firstSeq: msgs[0]?.seq ?? null, lastSeq: msgs[msgs.length - 1]?.seq ?? null, hederaResults: rs.length, hederaExecuted: rs.filter((x) => x.status === 'executed').length, hederaSkipped: rs.filter((x) => x.status !== 'executed').length }; }
   for (const m of msgs.filter((x) => x.event === 'result' && x.status === 'executed' && x.txHash && x.chain !== 'tachi-signet')) {
     let rc = null; for (let i = 0; i < 4 && !rc; i++) { try { rc = await hp.getTransactionReceipt(m.txHash); } catch {} if (!rc) await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
     if (!rc) { summary.unverified++; console.log('NOT VERIFIED (no receipt from RPC; counted as unverified, not ok):', m.txHash); continue; }
@@ -120,7 +128,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     if (why.length) { summary.bad++; console.log('NOT LINKED:', m.txHash, '|', why.join('; ')); } else summary.linked++;
   }
   { // Tachi leg: each Tachi result must follow an attestation (same decisionHash, lower seq, one result per attestation), the hash must recompute, and the Tachi receipt status must match the logged verdict.
-    const T = dep.tachiSignet; let allow = 0, deny = 0, badT = 0, notV = 0;
+    const T = dep.tachiSignet; let allow = 0, deny = 0, badT = 0, notV = 0, boundLogs = 0, boundTo = 0;
     try {
       const { TachiClient } = await import('@tachibtc/tachi-sdk-ts');
       const tc = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
@@ -139,10 +147,12 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
         if (!rc) { notV++; console.log('Tachi tx NOT VERIFIED (no receipt):', m.txHash); continue; }
         const executed = rc.status === 1;
         if (executed !== (m.policy?.result === 'allow')) why.push('receipt status differs from the logged verdict');
+        { const lk = checkTachiReceipt(rc, att, m, T.guard); why.push(...lk.why); if (lk.logsBound) boundLogs++; if (lk.toBound) boundTo++; }
         if (why.length) { badT++; console.log('TACHI NOT LINKED:', m.txHash, '|', why.join('; ')); } else if (executed) allow++; else deny++;
       }
     } catch (e) { console.log('Tachi attestation links NOT checked:', String(e.message).slice(0, 80)); globalThis.__tachiLinksUnchecked = true; }
-    console.log('Tachi txs: attestation precedes the result in HCS order, same decisionHash, receipt status equals the logged verdict (time order and calldata are NOT checked on Tachi):', allow, 'allow,', deny, 'deny,', badT, 'not linked,', notV, 'not verified');
+    console.log('Tachi txs: attestation precedes the result in HCS order, same decisionHash, receipt status equals the logged verdict, tx sent to the Tachi guard (' + boundTo + ' receipts), and for allowed txs the guard\'s ActionProposed/ActionAllowed events equal the attested target, amount, risk score and decisionHash (' + boundLogs + ' txs). Time order is NOT checked on Tachi, and a reverted tx has no readable input:', allow, 'allow,', deny, 'deny,', badT, 'not linked,', notV, 'not verified');
+    globalThis.__ev.tachi = { allow, deny, notLinked: badT, notVerified: notV, receiptsBoundToGuard: boundTo, allowedTxsBoundByGuardEvents: boundLogs };
     summary.bad += badT; summary.unverified += notV;
   }
   console.log('executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash):', summary.linked, 'ok,', summary.bad, 'not linked,', summary.unverified, 'not verified (RPC)');
@@ -202,7 +212,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (globalThis.__eacUnchecked) notChecked.push('EAC write blocks (no KEYS file)');
   if (summary.unverified) { const i = checked.indexOf('tx-to-attestation links'); if (i >= 0) checked.splice(i, 1); notChecked.push('some tx links (receipt not readable)'); }
   console.log('SUMMARY checked:', checked.join(', '));
-  console.log('NOTE inner calldata: the v1 guard builds the vault call itself from the declared amount; verify does not (and cannot) check calldata beyond the declared fields.');
+  console.log('NOTE calldata: Hedera executed txs have their guard call input decoded and compared with the attested target, amount, direction, risk score and decisionHash. Tachi exposes only the receipt, so allowed Tachi txs are bound through the guard\'s own events and a reverted Tachi tx is bound only to the guard address. The v1 guard builds the inner vault call itself from the declared amount; that inner call is not separately decoded.');
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
@@ -211,6 +221,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if ((g.ok || g.liveUnavailable) && c.ok && (summary.unverified || globalThis.__inflight || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }
 const liveLabel = g.liveUnavailable ? 'UNAVAILABLE (skipped)' : !g.ok ? 'MISMATCH (' + g.reason + ')' : (g.degraded || g.stale || !g.tachiGuard) ? 'OK, DEGRADED (' + [g.degraded, g.stale && 'ens-cache', !g.tachiGuard && 'tachi-unreachable'].filter(Boolean).join(',') + ')' : 'OK';
+globalThis.__ev.liveGate = liveLabel; globalThis.__ev.links = { ...summary };
 console.log('RESULT evidence (HCS chain, tx links, risk replay):', c.ok && !summary.bad ? 'VERIFIED' : 'BROKEN');
 console.log('RESULT live gate re-read now (ENS, guards, limits, file):', liveLabel);
 process.exit(g.liveUnavailable ? (c.ok ? 0 : 1) : g.ok && c.ok ? 0 : 1);

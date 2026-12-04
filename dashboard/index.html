@@ -18,6 +18,7 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 <section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">Real transactions: one allowed, others reverted by the guard. Links go to the explorers.</p><div id="enf">loading...</div></section>
 <section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">The live caps on the guard compared with the file the mandate hash covers.</p><div id="caps">loading...</div></section>
 <section class="card" id="p5"><h2>5. Agent fleet (ENS subnames) and risk analyst</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">Each agent is an ENS subname with its own key and a status record only it can write.</p><div id="fleet">loading...</div></section>
+<section class="card" id="p6"><h2>6. Last recorded verify run (snapshot)</h2><p style="margin:2px 0 8px;opacity:.7;font-size:.85em">A saved result of <code>npm run verify</code>, not a live check. The panels above are live.</p><div id="snap">loading...</div></section>
 </main>
 <script type="module">
 // ethers is vendored (MIT, v6.17.0) so the page does not depend on a CDN; the CDN is only a fallback.
@@ -99,10 +100,17 @@ async function fleet() {
   for (const n of ['executor', 'risk', 'tachi']) {
     const node = ethers.namehash(n + '.reign-agent.eth');
     const [a, st] = await Promise.all([res.addr(node), res.text(node, 'reign.status')]);
-    h += row(`<b>${n}.reign-agent.eth</b>`, `<code>${a.slice(0, 10)}...</code>`) + `<div class="row"><span>status (written by that key only)</span><span>${String(st).replace(/[<>&]/g, '')}</span></div>`;
+    h += row(`<b>${n}.reign-agent.eth</b>`, `<code>${a.slice(0, 10)}...</code>`) + `<div class="row"><span>status (written by that key only)</span><span>${esc(st)}</span></div>`;
   }
   const an = window.__analystCount ?? '?';
   $('fleet').innerHTML = h + row('analyst attestations in the HCS log (signed by the risk key)', `<b>${an}</b>`) + row('recompute', '<code>npm run verify</code> checks each analyst signature against the address ENS lists for risk.reign-agent.eth');
 }
+async function snap() {
+  const j = await (await fetch('../evidence/verify-latest.json', { cache: 'no-store' })).json();
+  $('snap').innerHTML = row('result', badge(j.result === 'VERIFIED', esc(j.result))) + row('generated at', `<code>${esc(j.generatedAt)}</code>`) + row('repo HEAD at run time (parent of the snapshot commit)', `<code>${esc(String(j.repoHead).slice(0, 12))}</code>`) +
+    row('HCS messages checked', `${esc(j.hcs.messages)} (seq ${esc(j.hcs.firstSeq)} to ${esc(j.hcs.lastSeq)})`) + row('Hedera results', `${esc(j.hcs.hederaExecuted)} executed, ${esc(j.hcs.hederaSkipped)} skipped`) +
+    row('Tachi txs linked', `${esc(j.tachi.allow)} allow, ${esc(j.tachi.deny)} deny; ${esc(j.tachi.allowedTxsBoundByGuardEvents)} allowed tx(s) bound to the attestation by the guard events`) + row('live gate at that time', `<code>${esc(j.liveGate)}</code>`) + `<p style="font-size:.8em;opacity:.7">${esc(j.note)}</p>`;
+}
+snap().catch((e) => { $('snap').textContent = 'snapshot not available: ' + e.message; });
 enf(); caps().catch((e) => $('caps').textContent = 'error: ' + e.message); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => { $('chain').textContent = 'error: ' + e.message; }).then(() => fleet()).catch((e) => { $('fleet').textContent = 'error: ' + e.message; });
 </script></body></html>

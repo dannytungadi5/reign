@@ -1,0 +1,29 @@
+{
+  "generatedAt": "2026-12-04T07:18:12.550Z",
+  "repoHead": "4c3c1373e4745da391ab2456b96daf41d6f05f16",
+  "exitCode": 0,
+  "result": "VERIFIED",
+  "hcs": {
+    "messages": 68,
+    "firstSeq": 1,
+    "lastSeq": 68,
+    "hederaResults": 20,
+    "hederaExecuted": 3,
+    "hederaSkipped": 17
+  },
+  "tachi": {
+    "allow": 2,
+    "deny": 3,
+    "notLinked": 0,
+    "notVerified": 0,
+    "receiptsBoundToGuard": 5,
+    "allowedTxsBoundByGuardEvents": 2
+  },
+  "liveGate": "OK",
+  "links": {
+    "linked": 3,
+    "bad": 0,
+    "unverified": 0
+  },
+  "note": "Snapshot of one run. Re-run npm run verify for the current state; the HCS log keeps growing with every scheduled cycle."
+}

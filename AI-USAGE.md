@@ -29,4 +29,4 @@ The policy hash, the guard's checks, and the hash chain verification are determi
 
 ## History
 
-The git history was rewritten once on 2026-12-04 to unify committer names and emails to one identity. Commit order, count, dates, messages and every commit tree were not changed.
+The git history was rewritten once on 2026-12-04 to unify committer names and emails to one noreply identity (`reign <reign@users.noreply.github.com>`). Three later commits (workflow edits made through the GitHub web editor) carry the owner's GitHub noreply identity, so the log now shows two identities. Commit order, count, dates, messages and every commit tree were not changed.

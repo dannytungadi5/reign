@@ -19,7 +19,7 @@
     "verify:bytecode": "node scripts/verify-bytecode.mjs",
     "backtest": "node scripts/backtest.mjs",
     "backtest:sensitivity": "node scripts/backtest-sensitivity.mjs",
-    "preflight": "npm test && npm run test:agent && npm run test:mcp && npm run verify && npm run watch:policy && npm run verify:bytecode && node scripts/health.mjs",
+    "preflight": "npm test && npm run test:agent && npm run test:mcp && npm run test:dashboard && npm run verify && npm run watch:policy && npm run verify:bytecode && node scripts/health.mjs",
     "test:agent": "node --test test/gate.test.mjs test/quorum.test.mjs test/hardening.test.mjs",
     "test:mcp": "node --test test/mcp-hardening.test.mjs",
     "test:dashboard": "node --test test/dashboard-smoke.test.mjs",

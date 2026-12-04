@@ -1,5 +1,5 @@
 // Headless smoke test of the dashboard: a local static server, every external request blocked or mocked (no live network),
-// then: no uncaught page error, all five sections render with their heading, none is left as an empty box.
+// then: no uncaught page error, all six sections render with their heading, none is left as an empty box.
 // Needs a Chrome binary (CHROME_PATH, or google-chrome on the GitHub runner); skips with a visible note when there is none.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const chrome = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.md': 'text/plain' };
-test('dashboard renders five sections with no uncaught page error (network mocked)', { skip: chrome ? false : 'no Chrome binary found (set CHROME_PATH)', timeout: 90000 }, async () => {
+test('dashboard renders six sections with no uncaught page error (network mocked)', { skip: chrome ? false : 'no Chrome binary found (set CHROME_PATH)', timeout: 90000 }, async () => {
   const puppeteer = (await import('puppeteer-core')).default;
   const srv = http.createServer((req, res) => {
     const p = path.join(root, decodeURIComponent(req.url.split('?')[0].replace(/\/$/, '/index.html')));
@@ -34,7 +34,7 @@ test('dashboard renders five sections with no uncaught page error (network mocke
     });
     await page.goto(base + '/dashboard/index.html', { waitUntil: 'load' });
     await new Promise((r) => setTimeout(r, 6000));
-    const state = await page.evaluate(() => [1, 2, 3, 4, 5].map((i) => { const s = document.getElementById('p' + i); return { i, heading: s?.querySelector('h2')?.textContent || null, textLen: (s?.textContent || '').length }; }));
+    const state = await page.evaluate(() => [1, 2, 3, 4, 5, 6].map((i) => { const s = document.getElementById('p' + i); return { i, heading: s?.querySelector('h2')?.textContent || null, textLen: (s?.textContent || '').length }; }));
     const stuck = await page.evaluate(() => [...document.querySelectorAll('section.card *')].filter((e) => e.children.length === 0 && /^loading\.\.\.$/.test(e.textContent.trim())).length);
     assert.equal(stuck, 0, stuck + ' element(s) still say loading after 6 s (each section must show data or a clear error)');
     for (const s of state) { assert.ok(s.heading, 'section p' + s.i + ' missing'); assert.ok(s.textLen > 80, 'section p' + s.i + ' is empty'); }
