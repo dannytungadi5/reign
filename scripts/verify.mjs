@@ -200,6 +200,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (globalThis.__tachiLinksUnchecked) notChecked.push('Tachi attestation links (read failed)');
   if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');
   if (globalThis.__eacUnchecked) notChecked.push('EAC write blocks (no KEYS file)');
+  if (summary.unverified) { const i = checked.indexOf('tx-to-attestation links'); if (i >= 0) checked.splice(i, 1); notChecked.push('some tx links (receipt not readable)'); }
   console.log('SUMMARY checked:', checked.join(', '));
   console.log('NOTE inner calldata: the v1 guard builds the vault call itself from the declared amount; verify does not (and cannot) check calldata beyond the declared fields.');
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
@@ -207,7 +208,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
   if (summary.bad) { console.log('RESULT evidence (HCS chain, tx links, risk replay): BROKEN (see the lines above)'); process.exit(1); }
   if (EVIDENCE_ONLY && g.liveUnavailable) console.log('NOTE: live gate NOT re-read (--evidence-only was requested); exit code reflects the recorded evidence only, not a full pass.');
-  if (g.ok && c.ok && (summary.unverified || globalThis.__inflight || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
+  if ((g.ok || g.liveUnavailable) && c.ok && (summary.unverified || globalThis.__inflight || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }
 const liveLabel = g.liveUnavailable ? 'UNAVAILABLE (skipped)' : !g.ok ? 'MISMATCH (' + g.reason + ')' : (g.degraded || g.stale || !g.tachiGuard) ? 'OK, DEGRADED (' + [g.degraded, g.stale && 'ens-cache', !g.tachiGuard && 'tachi-unreachable'].filter(Boolean).join(',') + ')' : 'OK';
 console.log('RESULT evidence (HCS chain, tx links, risk replay):', c.ok && !summary.bad ? 'VERIFIED' : 'BROKEN');

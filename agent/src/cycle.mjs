@@ -84,7 +84,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
       const tx = await guard.proposeAndExecute(H.vault, decision.amount, decision.toB, risk.score, decisionHash, { gasLimit: 400000 });
       txHash = tx.hash;
       const rc = await tx.wait().catch((e) => e.receipt);
-      result = rc?.status === 1 ? 'allow' : 'deny'; status = rc?.status === 1 ? 'executed' : 'reverted-onchain';
+      if (!rc) { result = 'unknown'; status = 'receipt-unknown'; } else { result = rc.status === 1 ? 'allow' : 'deny'; status = rc.status === 1 ? 'executed' : 'reverted-onchain'; } // no receipt is not a revert
     } catch (e) { result = 'deny'; status = 'send-failed: ' + String(e.shortMessage || e.message).slice(0, 80); }
   }
   // The result record is the only proof a sent tx happened: never throw after the send. Full record first, then a minimal one, then a loud stderr line.

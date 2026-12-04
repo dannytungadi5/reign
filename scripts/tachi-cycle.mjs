@@ -35,7 +35,7 @@ try {
   // auto: the model (decide.mjs, rule fallback logged) decides; nothing about the outcome is scripted. deny-target: scripted attack, a target that is not the allowlisted vault.
   if (mode === 'auto') { const d = await decide(risk, { ...policy, spentToday: 0 }, { A: '1000000', B: '1000000' }); toB = d.toB; amount = d.amount; model = d.model; reasoning = d.reasoning; if (d.fallbackReason) console.log('LLM fallback:', d.fallbackReason); }
   const target = mode === 'deny-target' ? H.evmAddress : T.vault;
-  if (mode === 'auto' && amount === 0) { const l = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'hold' } }); console.log('model chose to hold; attestation seq', l.seq); throw new Error('gate-refused'); }
+  if (mode === 'auto' && amount === 0) { const l = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'hold' } }); console.log('model chose to hold; attestation seq', l.seq); try { await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'result', policy: { result: 'hold', rule: 'no-action' }, status: 'skipped', txHash: null, chain: 'tachi-signet' }); } catch {} throw new Error('gate-refused'); }
   const reasoningHash = sha(reasoning);
   const decisionHash = sha(JSON.stringify({ target, toB, amount, risk: risk.score, reasoningHash }));
   const sim = simulate({ amount }, risk, policy, T.vault, 0); if (mode === 'deny-target') { sim.result = 'deny'; sim.rule = 'target'; }
@@ -71,8 +71,10 @@ try {
   const executed = rc?.status === 1;
   const receiptUnknown = !rc;
   console.log('tachi tx', hash, 'status', rc?.status, 'gas', rc?.gas_used, 'fee', rc?.fee_sats, rc?.error ? 'ERR ' + rc.error : '');
-  resultLogged = true;
-  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : (receiptUnknown ? 'receipt-unknown' : 'reverted-onchain'), txHash: hash, chain: 'tachi-signet' });
+  const resRec = { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : (receiptUnknown ? 'unknown' : 'deny'), rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : (receiptUnknown ? 'receipt-unknown' : 'reverted-onchain'), txHash: hash, chain: 'tachi-signet' };
+  let post;
+  try { post = await logToHCS(ctx, resRec); resultLogged = true; }
+  catch (e) { try { post = await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'result', decisionHash, policy: resRec.policy, status: String(resRec.status).slice(0, 60), txHash: hash, chain: 'tachi-signet', truncated: true }); resultLogged = true; } catch (e2) { console.error('RESULT RECORD NOT WRITTEN to HCS (tachi tx ' + hash + '): ' + String(e2.message).slice(0, 80)); process.exitCode = 1; post = { seq: null }; resultLogged = true; } }
   console.log('result logged: HCS seq', post.seq, '| expected', sim.result, '| got', executed ? 'allow' : 'deny');
   if (executed !== (sim.result === 'allow')) process.exitCode = 1;
   try { const { writeStatus } = await import('../agent/src/ensfleet.mjs'); await writeStatus({ label: 'tachi', privateKey: keys.agent.privateKey, text: `${executed ? 'executed' : 'denied'} ${sim.rule} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { console.log('ENS status not written:', String(e.shortMessage || e.message).slice(0, 60)); }
