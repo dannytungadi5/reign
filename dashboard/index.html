@@ -32,6 +32,7 @@ const hs = (a) => `https://hashscan.io/testnet/contract/${a}`;
 const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
 const sp = new ethers.JsonRpcProvider('https://ethereum-sepolia-rpc.publicnode.com');
 const TACHI = 'https://rpc-signet.tachibtc.com';
+const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function tachiCall(sig) {
   const r = await (await fetch(TACHI + '/tachi_evmCall', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: H.evmAddress.toLowerCase(), to: T.guard, data: ethers.id(sig).slice(2, 10) }) })).json();
   return r.return_data.toLowerCase();
@@ -47,7 +48,6 @@ async function mandate() {
   let tg = null, tcode = null, local = null;
   try { tg = await tachiCall('policyHash()'); } catch (e) {}
   try { const c = await (await fetch(TACHI + '/tachi_evmCode?address=' + T.guard)).json(); tcode = ethers.keccak256(typeof c === 'string' ? c : c.code); } catch (e) {}
-  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   try { local = ethers.keccak256(new Uint8Array(await (await fetch('../specs/policy.json')).arrayBuffer())).toLowerCase(); } catch (e) {}
   const srcs = [ens, gh, gen, ...(tg ? [tg] : []), ...(local ? [local] : [])];
   const all = srcs.every((x) => x === srcs[0]);
