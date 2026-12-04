@@ -26,7 +26,8 @@
     "attack:hedera": "node scripts/attack-scenes.mjs",
     "demo:mismatch": "node scripts/demo-mismatch.mjs",
     "deposit:hbar": "node scripts/deposit-hbar.mjs",
-    "judge": "node scripts/verify.mjs"
+    "judge": "node scripts/verify.mjs",
+    "demo:tachi-cycle": "node scripts/tachi-cycle.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",

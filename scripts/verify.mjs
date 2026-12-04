@@ -63,7 +63,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   const sha = (x) => '0x' + createHash('sha256').update(x).digest('hex');
   const raw = await readTopic(dep.hederaTestnet.hcsTopic);
   const msgs = raw.map((m) => { try { return { ...JSON.parse(m.raw.toString()), seq: Number(m.seq), cts: Number(m.ts) }; } catch { return { seq: Number(m.seq) }; } });
-  for (const m of msgs.filter((x) => x.event === 'result' && x.status === 'executed' && x.txHash)) {
+  for (const m of msgs.filter((x) => x.event === 'result' && x.status === 'executed' && x.txHash && x.chain !== 'tachi-signet')) {
     let rc = null; for (let i = 0; i < 4 && !rc; i++) { try { rc = await hp.getTransactionReceipt(m.txHash); } catch {} if (!rc) await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
     if (!rc) { summary.unverified++; console.log('NOT VERIFIED (no receipt from RPC; counted as unverified, not ok):', m.txHash); continue; }
     const why = [];
@@ -92,6 +92,32 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     reuse[m.decisionHash] = (reuse[m.decisionHash] || 0) + 1;
     if (why.length) { summary.bad++; console.log('NOT LINKED:', m.txHash, '|', why.join('; ')); } else summary.linked++;
   }
+  { // Tachi leg: each Tachi result must follow an attestation (same decisionHash, lower seq, one result per attestation), the hash must recompute, and the Tachi receipt status must match the logged verdict.
+    const T = dep.tachiSignet; let allow = 0, deny = 0, badT = 0, notV = 0;
+    try {
+      const { TachiClient } = await import('@tachibtc/tachi-sdk-ts');
+      const tc = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
+      const results = msgs.filter((x) => x.event === 'result' && x.chain === 'tachi-signet' && x.txHash);
+      const perAtt = {};
+      for (const m of results) {
+        const why = [];
+        const att = msgs.filter((x) => x.event === 'attestation' && x.decisionHash === m.decisionHash && x.seq < m.seq).pop();
+        if (!att) why.push('no attestation with same decisionHash and lower seq'); else {
+          perAtt[att.seq] = (perAtt[att.seq] || 0) + 1; if (perAtt[att.seq] > 1) why.push('attestation reused (not 1:1)');
+          if (att.action.target.toLowerCase() !== T.vault.toLowerCase()) why.push('attested target is not the Tachi vault');
+          const re = sha(JSON.stringify({ target: att.action.target, toB: att.action.toB, amount: Number(att.action.amount), risk: att.risk.score, reasoningHash: att.reasoningHash }));
+          if (re !== m.decisionHash) why.push('decisionHash does not recompute');
+        }
+        let rc = null; try { rc = await tc.getEvmReceipt(m.txHash); } catch {}
+        if (!rc) { notV++; console.log('Tachi tx NOT VERIFIED (no receipt):', m.txHash); continue; }
+        const executed = rc.status === 1;
+        if (executed !== (m.policy?.result === 'allow')) why.push('receipt status differs from the logged verdict');
+        if (why.length) { badT++; console.log('TACHI NOT LINKED:', m.txHash, '|', why.join('; ')); } else if (executed) allow++; else deny++;
+      }
+    } catch (e) { console.log('Tachi attestation links NOT checked:', String(e.message).slice(0, 80)); globalThis.__tachiLinksUnchecked = true; }
+    console.log('Tachi txs attested before execution (HCS) and matching their receipt:', allow, 'allow,', deny, 'deny,', badT, 'not linked,', notV, 'not verified');
+    summary.bad += badT; summary.unverified += notV;
+  }
   console.log('executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash):', summary.linked, 'ok,', summary.bad, 'not linked,', summary.unverified, 'not verified (RPC)');
   for (const [h, n] of Object.entries(reuse)) if (n > 1) console.log('WARNING: decisionHash', h, 'was used by', n, 'executed txs (one attestation, several sends: replay is not blocked by the guard)');
   { // replay of the risk score: score must equal round(0.4 vol + 0.3 liq + 0.3 mom) from the logged components, and flags must follow the >65 rule
@@ -117,6 +143,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (!g.tachiGuard) notChecked.push('Tachi guard (unreachable)'); else checked.push('Tachi guard hash' + (g.tachiLimits ? ' + limits' : ''));
   if (g.tachiGuard && !g.tachiLimits) notChecked.push('Tachi limits');
   if (g.tachiGuard && tachiAllow === null) notChecked.push('Tachi allowlist (allowedTargets)'); else if (g.tachiGuard) checked.push('Tachi allowlist (specific vault only)');
+  if (globalThis.__tachiLinksUnchecked) notChecked.push('Tachi attestation links (read failed)');
   if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');
   console.log('SUMMARY checked:', checked.join(', '));
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));

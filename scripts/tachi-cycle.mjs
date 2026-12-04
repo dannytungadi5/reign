@@ -1,0 +1,59 @@
+// One agent cycle through the Tachi leg: ENS gate -> data -> risk -> HCS attestation BEFORE the tx -> proposeAndExecute on the Tachi guard -> HCS result with the Tachi tx hash.
+// Usage: KEYS=/path/keys.json node scripts/tachi-cycle.mjs allow|deny
+// The decision is scripted (labelled `scripted` in the log), not LLM-sized: the point is the attest-before-execute path and the guard's verdict on Tachi.
+// allow = a move inside the caps (expected to be executed). deny = amount above maxPerAction (expected to revert). Both are attested first.
+import { TachiClient, buildCallTx, signEVMTx, evmTxHash, maxGasFeeSats, evmAddressFromPubKey } from '@tachibtc/tachi-sdk-ts';
+import { schnorr } from '@noble/curves/secp256k1';
+import { encodeFunctionData, parseAbi } from 'viem';
+import { createHash, randomUUID } from 'crypto';
+import fs from 'fs';
+import { ensGate } from '../agent/src/ens.mjs';
+import { fetchLiveData } from '../agent/src/data.mjs';
+import { computeRisk } from '../agent/src/risk.mjs';
+import { simulate } from '../agent/src/decide.mjs';
+import { logToHCS } from '../agent/src/hcs.mjs';
+import { acquire, release } from '../agent/src/lock.mjs';
+const mode = process.argv[2];
+if (!['allow', 'deny'].includes(mode)) { console.error('usage: tachi-cycle.mjs allow|deny'); process.exit(2); }
+const keys = JSON.parse(fs.readFileSync(process.env.KEYS, 'utf8'));
+const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url)));
+const pol = JSON.parse(fs.readFileSync(new URL('../specs/policy.json', import.meta.url)));
+const policy = { maxPerAction: pol.limits.maxPerActionUnits, maxPerDay: pol.limits.maxPerDayUnits, riskThreshold: pol.limits.riskThreshold };
+const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
+const T = dep.tachiSignet, H = dep.hederaTestnet;
+const token = acquire(); if (!token) { console.error('another cycle holds the lock'); process.exit(2); }
+try {
+  const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
+  const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: 'tachi-' + mode, chain: 'tachi-signet' };
+  const gate = await ensGate({ dep });
+  if (!gate.ok) { console.log('gate refused:', gate.reason); process.exit(1); }
+  const risk = computeRisk(await fetchLiveData());
+  const toB = true, amount = mode === 'allow' ? 100000 : policy.maxPerAction + 1;
+  const reasoning = `scripted tachi ${mode} demo: move ${amount} units to strategy B at risk ${risk.score}`;
+  const reasoningHash = sha(reasoning);
+  const decisionHash = sha(JSON.stringify({ target: T.vault, toB, amount, risk: risk.score, reasoningHash }));
+  const sim = simulate({ amount }, risk, policy, T.vault, 0);
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: 'scripted', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: T.vault, amount: String(amount), toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
+  console.log('attested before tx: HCS seq', pre.seq, 'simulate:', sim.result, sim.rule);
+  const priv = Buffer.from(keys.agent.privateKey.slice(2), 'hex');
+  const pubKey = Buffer.from(schnorr.getPublicKey(priv)).toString('hex');
+  const client = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
+  const me = evmAddressFromPubKey(pubKey);
+  const vtx = (await client.getAddressVtxos(pubKey)).vtxos.filter((x) => !x.spent && !x.locked).sort((a, b) => Number(BigInt(b.amount) - BigInt(a.amount)))[0];
+  const data = encodeFunctionData({ abi: parseAbi(['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)']), functionName: 'proposeAndExecute', args: [T.vault, BigInt(amount), toB, BigInt(risk.score), decisionHash] }).slice(2);
+  let gasLimit = 200000n;
+  if (mode === 'allow') { const est = await client.evmCall({ from: me, to: T.guard, data }); gasLimit = BigInt(Math.ceil(Number(est.gas_used) * 1.3)); }
+  const nonce = BigInt(await client.getEvmNonce(pubKey));
+  const common = { inputs: [vtx.id], pubKey, nonce, gasLimit, gasPrice: 1n, to: T.guard, data };
+  const fee = BigInt(maxGasFeeSats(buildCallTx({ ...common, outputs: [{ owner: pubKey, amount: 1n }] })));
+  const tx = buildCallTx({ ...common, outputs: [{ owner: pubKey, amount: BigInt(vtx.amount) - fee - 1n }] });
+  const signed = await signEVMTx(tx, (h) => schnorr.sign(h, priv));
+  await client.sendEvmTx(signed);
+  const hash = '0x' + (await evmTxHash(signed)).replace(/^0x/, '');
+  let rc = null; for (let i = 0; i < 8 && !rc; i++) { await new Promise((r) => setTimeout(r, 5000)); try { rc = await client.getEvmReceipt(hash); } catch {} }
+  const executed = rc?.status === 1;
+  console.log('tachi tx', hash, 'status', rc?.status, 'gas', rc?.gas_used, 'fee', rc?.fee_sats, rc?.error ? 'ERR ' + rc.error : '');
+  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : 'reverted-onchain', txHash: hash, chain: 'tachi-signet' });
+  console.log('result logged: HCS seq', post.seq, '| expected', mode, '| got', executed ? 'allow' : 'deny');
+  if (executed !== (mode === 'allow')) process.exitCode = 1;
+} finally { release(token); }

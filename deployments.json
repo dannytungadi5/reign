@@ -40,6 +40,18 @@
       "ALLOW-2": {
         "hash": "0x9f94fe0c3fc59db418fc3ddf9b271f477f3e58afb36825f54edf373cf4ae789e",
         "status": 1
+      },
+      "CYCLE-ALLOW": {
+        "hash": "0xc925c1802a561c54367f2996ef4e5fb0c07ed4d0e34d975d9c38198353a673ce",
+        "status": 1,
+        "hcsAttestationSeq": 23,
+        "hcsResultSeq": 24
+      },
+      "CYCLE-DENY-LIMIT": {
+        "hash": "0x50255ea6d4d3353426f716f04dbb470ac962b4507f9512e26faf65a621f2244d",
+        "status": 0,
+        "hcsAttestationSeq": 25,
+        "hcsResultSeq": 26
       }
     },
     "attackTxs": {
