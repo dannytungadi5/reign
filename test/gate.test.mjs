@@ -72,3 +72,9 @@ test('readTopic follows mirror-node pagination past 100 messages and keeps order
   globalThis.fetch = async (url) => { calls++; return { ok: true, json: async () => (String(url).includes('page2') ? { messages: mk(101, 130), links: { next: null } } : { messages: mk(1, 100), links: { next: '/api/v1/topics/0.0.1/messages?page2' } }) }; };
   try { const out = await readTopic('0.0.1'); assert.equal(out.length, 130); assert.equal(Number(out[129].seq), 130); assert.equal(calls, 2); } finally { globalThis.fetch = orig; }
 });
+import { effectiveSpent } from '../agent/src/ens.mjs';
+test('spentToday counts as 0 once the guard window (lastReset + 24h) is over, not before', () => {
+  assert.equal(effectiveSpent(2500000n, 1000, 1000 + 86400), 2500000n); // exactly at the boundary the guard still counts it (strict >)
+  assert.equal(effectiveSpent(2500000n, 1000, 1000 + 86401), 0n);
+  assert.equal(effectiveSpent('7', 1000, 1500), 7n);
+});

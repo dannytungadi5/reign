@@ -6,7 +6,7 @@ import { fetchLiveData, isStale } from './data.mjs';
 import { computeRisk } from './risk.mjs';
 import { decide, simulate } from './decide.mjs';
 import { logToHCS } from './hcs.mjs';
-import { ensGate } from './ens.mjs';
+import { ensGate, effectiveSpent } from './ens.mjs';
 import { classify } from './classify.mjs';
 import { analystSign, checkAnalyst, compact } from './analyst.mjs';
 const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
@@ -44,9 +44,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const vault = new ethers.Contract(H.vault, ['function balStrategyA() view returns (uint256)', 'function balStrategyB() view returns (uint256)'], provider);
   const portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
   // The guard only zeroes spentToday inside proposeAndExecute once the 24h window is over, so a stale stored value must be treated as 0 or the agent would never send the tx that resets it.
-  let spent = BigInt(await guard.spentToday());
-  const windowExpired = Number((await provider.getBlock('latest')).timestamp) > Number(await guard.lastReset()) + 86400; // chain time, like the guard
-  if (windowExpired) spent = 0n;
+  const storedSpent = BigInt(await guard.spentToday());
+  const spent = effectiveSpent(storedSpent, await guard.lastReset(), (await provider.getBlock('latest')).timestamp); // chain time, like the guard
+  const windowExpired = spent !== storedSpent;
   const decision = await decide(risk, { ...policy, spentToday: Number(spent) }, portfolio);
   // The LLM amount is clamped to the source leg like the rule fallback (a larger request would only revert).
   { const srcBal = BigInt(decision.toB ? portfolio.A : portfolio.B); if (BigInt(decision.amount) > srcBal) { decision.amount = Number(srcBal); decision.clamped = 'source-leg'; } }

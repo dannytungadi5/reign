@@ -41,6 +41,8 @@ async function tachiUint(dep, sig) {
 export function limitDiffs(onchain, expected) {
   return ['maxPerAction', 'maxPerDay', 'riskThreshold'].filter((k) => onchain?.[k] === undefined || BigInt(onchain[k]) !== BigInt(expected[k]));
 }
+// Pure: the guard only zeroes spentToday inside proposeAndExecute once its 24h window is over, so a stale stored value counts as 0 (unit-tested).
+export function effectiveSpent(spent, lastReset, nowTs) { return Number(nowTs) > Number(lastReset) + 86400 ? 0n : BigInt(spent); }
 export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
   const res = { ens: null, hederaGuard: null, tachiGuard: null, hcsGenesis: null, local: null, stale: false };
   try {
@@ -80,9 +82,16 @@ export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
   const cmp = compareSources(res);
   if (!cmp.ok) return { ...cmp, ...res };
   // limits: the hash alone does not cover setPolicy(sameHash, newCaps), so compare the caps themselves.
-  const hg = new ethers.Contract(dep.hederaTestnet.guard, ['function maxPerAction() view returns (uint256)', 'function maxPerDay() view returns (uint256)', 'function riskThreshold() view returns (uint256)'], hp);
-  res.vaultAllowed = await new ethers.Contract(dep.hederaTestnet.guard, ['function allowedTargets(address) view returns (bool)'], hp).allowedTargets(dep.hederaTestnet.vault);
-  res.hederaLimits = { maxPerAction: await hg.maxPerAction(), maxPerDay: await hg.maxPerDay(), riskThreshold: await hg.riskThreshold() };
+  // Each Hedera read tries Hashio first and falls back to the mirror node, so one dead endpoint does not stop the cycle.
+  const hview = async (data) => {
+    try { return await hp.call({ to: dep.hederaTestnet.guard, data }); } catch {}
+    const j = await (await fetch(MIRROR + '/api/v1/contracts/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: dep.hederaTestnet.guard, data }), signal: AbortSignal.timeout(15000) })).json();
+    if (!/^0x[0-9a-f]{64}$/i.test(j.result || '')) throw new Error('Hedera limits unreadable on both Hashio and the mirror node');
+    return j.result;
+  };
+  const hu = async (sig) => BigInt(await hview(ethers.id(sig).slice(0, 10)));
+  res.vaultAllowed = (await hview(ethers.id('allowedTargets(address)').slice(0, 10) + dep.hederaTestnet.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== '0x' + '00'.repeat(32);
+  res.hederaLimits = { maxPerAction: await hu('maxPerAction()'), maxPerDay: await hu('maxPerDay()'), riskThreshold: await hu('riskThreshold()') };
   const bad = limitDiffs(res.hederaLimits, lp.limits).map((k) => 'hedera:' + k);
   // Tachi limits are always read when the Tachi guard hash was read. A caller that injects the hash source must also inject the limit reader, otherwise the result is marked degraded (never silently skipped).
   if (res.tachiGuard && tachiRpcGuardHash && !tachiReadUint) res.degraded = [res.degraded, 'tachi-limits-unchecked'].filter(Boolean).join(',');
