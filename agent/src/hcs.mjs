@@ -6,6 +6,7 @@ const sha = (b) => '0x' + createHash('sha256').update(b).digest('hex');
 export async function readTopic(topic) {
   const out = []; let url = `${MIRROR}/topics/${topic}/messages?limit=100&order=asc`;
   while (url) { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('mirror node http ' + r.status); const j = await r.json(); for (const m of j.messages || []) out.push({ seq: m.sequence_number, raw: Buffer.from(m.message, 'base64'), ts: m.consensus_timestamp }); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
+  if (!out.length) throw new Error('mirror node returned no messages (treated as not checked, not as an empty log)');
   return out;
 }
 // Verify chain from raw bytes. Message 1 is the genesis (no prevHash); every later message must carry sha256(previous raw bytes).

@@ -24,6 +24,7 @@ const policy = { maxPerAction: pol.limits.maxPerActionUnits, maxPerDay: pol.limi
 const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
 const T = dep.tachiSignet, H = dep.hederaTestnet;
 const token = acquire(); if (!token) { console.error('another cycle holds the lock'); process.exit(2); }
+let attested = null, resultLogged = false; // set once the attestation is on HCS: any later failure must leave a result record, not an orphan
 try {
   const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
   const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: 'tachi-' + mode, chain: 'tachi-signet' };
@@ -39,6 +40,7 @@ try {
   const decisionHash = sha(JSON.stringify({ target, toB, amount, risk: risk.score, reasoningHash }));
   const sim = simulate({ amount }, risk, policy, T.vault, 0); if (mode === 'deny-target') { sim.result = 'deny'; sim.rule = 'target'; }
   const pre = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target, amount: String(amount), toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
+  attested = { ctx, base, decisionHash };
   try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning, reasoningHash }); } catch (e) { console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
   console.log('attested before tx: HCS seq', pre.seq, 'simulate:', sim.result, sim.rule);
   const priv = Buffer.from(keys.agent.privateKey.slice(2), 'hex');
@@ -69,8 +71,9 @@ try {
   const executed = rc?.status === 1;
   const receiptUnknown = !rc;
   console.log('tachi tx', hash, 'status', rc?.status, 'gas', rc?.gas_used, 'fee', rc?.fee_sats, rc?.error ? 'ERR ' + rc.error : '');
+  resultLogged = true;
   const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : (receiptUnknown ? 'receipt-unknown' : 'reverted-onchain'), txHash: hash, chain: 'tachi-signet' });
   console.log('result logged: HCS seq', post.seq, '| expected', sim.result, '| got', executed ? 'allow' : 'deny');
   if (executed !== (sim.result === 'allow')) process.exitCode = 1;
   try { const { writeStatus } = await import('../agent/src/ensfleet.mjs'); await writeStatus({ label: 'tachi', privateKey: keys.agent.privateKey, text: `${executed ? 'executed' : 'denied'} ${sim.rule} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { console.log('ENS status not written:', String(e.shortMessage || e.message).slice(0, 60)); }
-} catch (e) { if (e.message !== 'gate-refused') { console.error('tachi cycle error:', e.message); process.exitCode = 1; } } finally { release(token); }
+} catch (e) { if (e.message !== 'gate-refused') { console.error('tachi cycle error:', e.message); process.exitCode = 1; if (attested && !resultLogged) { try { await logToHCS(attested.ctx, { ...attested.base, event: 'result', decisionHash: attested.decisionHash, policy: { result: 'deny', rule: 'cycle-error' }, status: 'send-failed (outcome not confirmed): ' + String(e.message).slice(0, 60), txHash: null, chain: 'tachi-signet' }); } catch {} } } } finally { release(token); }

@@ -14,7 +14,7 @@ const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
 async function logRefusal(ctx, rec) {
   try { return await logToHCS(ctx, rec); } catch (e) {
     const reason = String(rec.reason || rec.gate?.reason || rec.event).slice(0, 60);
-    return await logToHCS(ctx, { decisionId: rec.decisionId, ts: rec.ts, agent: rec.agent, trigger: rec.trigger, event: rec.event, class: rec.class, reason, truncated: true });
+    return await logToHCS(ctx, { decisionId: rec.decisionId, ts: rec.ts, agent: rec.agent, trigger: rec.trigger, event: rec.event, class: rec.class, reason, ...(rec.decisionHash ? { decisionHash: rec.decisionHash } : {}), truncated: true });
   }
 }
 export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
@@ -32,7 +32,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
   if (process.env.REIGN_REQUIRE_TACHI === '1' && !gate.tachiGuard) { const l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'tachi-required-but-unreachable' } }); return { status: 'refused', reason: 'tachi-required-but-unreachable', hcs: l }; }
-  const data = await fetchLiveData();
+  let data;
+  try { data = await fetchLiveData(); } catch (e) { const l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'live-data-unavailable: ' + String(e.message).slice(0, 100) } }); return { status: 'refused', reason: 'live-data-unavailable', hcs: l }; }
   if (isStale(data)) { const l = await logRefusal(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
   let risk;
   try { risk = computeRisk(data); } catch (e) { const l = await logRefusal(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
@@ -45,7 +46,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   }
   // The analyst's signed score is its own HCS message, written before the executor's attestation (which points to it by seq). Keeps every message under one HCS chunk.
   let analystLog = null;
-  if (analyst) { try { analystLog = await logToHCS(ctx, { ...base, event: 'analyst-attestation', analyst: analyst.compact }); } catch (e) { return { status: 'refused', reason: 'analyst-attestation-not-logged: ' + String(e.message).slice(0, 80) }; } }
+  if (analyst) { try { analystLog = await logToHCS(ctx, { ...base, event: 'analyst-attestation', analyst: analyst.compact }); } catch (e) { const reason = 'analyst-attestation-not-logged: ' + String(e.message).slice(0, 80); let l = null; try { l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason } }); } catch {} return { status: 'refused', reason, hcs: l }; } }
   const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
   const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)'], wallet);
@@ -69,9 +70,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const reasoningHash = sha(decision.reasoning);
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
+  let pre; try { pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null }); } catch (e) { const reason = 'attestation-not-logged: ' + String(e.message).slice(0, 80); let l = null; try { l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', decisionHash, gate: { reason } }); } catch {} return { status: 'refused', reason, hcs: l }; }
   // The exact model text, so sha256(reasoning) can be checked against the attestation's reasoningHash. Never shortened; if it does not fit one HCS message the write is refused and only the hash stays.
-  let reasoningPublished = true; try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { reasoningPublished = false; console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
+  let reasoningPublished = true; try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { reasoningPublished = false; console.log('reasoning-record not written:', String(e.message).slice(0, 80)); try { await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'reasoning-missing', reasoningHash, truncated: true }); } catch {} }
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.

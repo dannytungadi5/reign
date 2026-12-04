@@ -31,3 +31,24 @@ test('a 5 KB multibyte model reply is capped by bytes before hashing and fits on
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ model: 'm', choices: [{ message: { content: JSON.stringify({ toB: true, amount: 10, reasoning: '日'.repeat(5000) }) } }] }) });
   try { const d = await decide({ score: 30 }, { maxPerAction: 100, maxPerDay: 1000, riskThreshold: 60 }, { A: '100', B: '100' }); assert.ok(Buffer.byteLength(d.reasoning) <= 400); } finally { globalThis.fetch = real; }
 });
+test('capped multibyte text hashes to the same value as the text that is logged', async () => {
+  const { capBytes } = await import('../agent/src/decide.mjs');
+  const { createHash } = await import('crypto');
+  const t = capBytes('日本語の理由'.repeat(200), 400);
+  assert.ok(Buffer.byteLength(t) <= 400 && !t.includes('\uFFFD'));
+  const logged = JSON.parse(JSON.stringify({ reasoning: t })).reasoning; // what HCS carries
+  assert.equal(createHash('sha256').update(logged).digest('hex'), createHash('sha256').update(t).digest('hex'));
+});
+test('hash chain stays intact across a minimal (truncated) refusal record', async () => {
+  const { verifyChain } = await import('../agent/src/hcs.mjs');
+  const { createHash } = await import('crypto');
+  const h = (b) => '0x' + createHash('sha256').update(b).digest('hex');
+  const mk = (seq, o, prev) => ({ seq, raw: Buffer.from(JSON.stringify(prev ? { ...o, prevHash: h(prev.raw) } : o)) });
+  const m1 = mk(1, { t: 'genesis' }), m2 = mk(2, { event: 'gate-refusal', class: 'availability', reason: 'x', truncated: true }, m1), m3 = mk(3, { event: 'attestation' }, m2);
+  assert.equal(verifyChain([m1, m2, m3]).ok, true);
+  assert.equal(verifyChain([m1, { ...m2, raw: Buffer.from('{"event":"tampered","prevHash":"' + h(m1.raw) + '"}') }, m3]).ok, false);
+});
+test('verify.mjs declares summary before its first use (no TDZ in the EAC block)', async () => {
+  const fs = await import('fs'); const src = fs.readFileSync(new URL('../scripts/verify.mjs', import.meta.url), 'utf8');
+  assert.ok(src.indexOf('let summary') < src.indexOf('summary.bad'));
+});

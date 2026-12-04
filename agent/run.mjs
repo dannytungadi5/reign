@@ -11,4 +11,4 @@ const li = process.argv.indexOf('--loop');
 // One cycle at a time (owner-checked lock, see agent/src/lock.mjs).
 const once = async () => { const t = acquire(); if (!t) { console.error('another cycle is running (lock ' + LOCK + '); skipping'); return; } try { await onceInner(); } finally { release(t); } };
 const onceInner = async () => { const r = await runCycle({ dep, keys, policy, forceSend: force }); console.log(JSON.stringify(r, (k, v) => (typeof v === 'bigint' ? v.toString() : v))); };
-if (li > 0) { const m = Number(process.argv[li + 1] || 30); for (;;) { try { await once(); } catch (e) { console.error('cycle error', e.message); } await new Promise((r) => setTimeout(r, m * 60000)); } } else await once();
+if (li > 0) { const m = Number(process.argv[li + 1] || 30); for (;;) { try { await once(); } catch (e) { console.error('cycle error', e.message); } await new Promise((r) => setTimeout(r, m * 60000)); } } else { try { await once(); } catch (e) { console.error('cycle failed (nothing could be logged to HCS?):', String(e.message).slice(0, 160)); process.exitCode = 1; } }

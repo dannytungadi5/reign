@@ -24,7 +24,7 @@ npm run verify
 
 This resolves `reign-agent.eth`, reads the policy hash, compares it with both guards, the HCS genesis and `keccak256(specs/policy.json)`, checks that both guards' onchain limits equal the limits in `policy.json`, and recomputes the HCS hash chain from raw mirror-node bytes. It prints whether the ENS cache was stale or Tachi was unreachable (degraded). Expected: `MANDATE MATCH` and `HCS hash chain VERIFIED`. `npm i` itself takes longer than the verify step.
 
-`npm run verify -- --evidence-only` checks the recorded evidence (HCS chain, tx links, risk replay) without the live gate, so a flaky RPC for the ENS or guard reads does not hide a good evidence trail; the output ends with two separate RESULT lines (evidence, live gate). The single `mandate-mismatch` in the HCS log (seq 8) is the deliberate ENS tamper rehearsal (`npm run demo:mismatch`), not an incident.
+`npm run verify -- --evidence-only` checks the recorded evidence (HCS chain, tx links, risk replay) without the live gate, so a flaky RPC for the ENS or guard reads does not hide a good evidence trail; the output ends with two separate RESULT lines (evidence, live gate). With `--evidence-only` the live gate is not re-read when it is unavailable; the output says so and the exit code then reflects the recorded evidence only. The single `mandate-mismatch` in the HCS log (seq 8) is the deliberate ENS tamper rehearsal (`npm run demo:mismatch`), not an incident.
 
 Live dashboard (recomputes the chain in your browser): https://dannytungadi5.github.io/reign/dashboard/
 
@@ -84,7 +84,7 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 
 - `npm test`: 20 contract tests (14 for the deployed v1 guard and mock vault, 6 for the unused v2 research contract). The v1 tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
 - `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
-- `npm run test:agent`: 32 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:agent`: 35 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 - `npm run test:mcp`: 6 tests for the MCP server hardening (bad JSON returns 400, oversized body 413, exact `/mcp` path, dashboard feed escaping).
 
 ## Attack scenes
@@ -150,6 +150,9 @@ The agent is also registered in the ERC-8004 Identity Registry on Ethereum Sepol
 - Two public RPCs (and the Hedera mirror node for Hedera reads) are asked per read and must agree, but they are public endpoints run by third parties; two of them agreeing is a consistency check, not proof against a shared upstream fault. The inner calldata the guard builds is not bound to the declared amount in v1 (the guard builds the call itself from the declared amount), and `npm run verify` does not check it.
 - Three risk numbers, one mandate: 70 is the enforced circuit breaker (in the hashed policy and onchain). The model prompt holds above 60 and the rule fallback flips direction at 45; those are off-chain strategy bands, not part of the mandate.
 - `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
+- `target` in an attestation is the destination of the guard call (the vault), declared by the agent; it is not proof of what the vault does internally. The Hedera gate reads the Hedera guard's allowlist every cycle; the Tachi guard's allowlist and paused flag are checked by `scripts/tachi-cycle.mjs` right before it sends and by `npm run verify`.
+- If the exact reasoning text cannot be written to HCS, the cycle marks `reasoningPublished:false` on its result (and tries a minimal `reasoning-missing` record); `npm run verify` reports that as a declared warning, not a mismatch. An attestation younger than 10 minutes with no result yet is reported as in flight (exit 2, run again).
+- When the Hedera daily budget is used up, scheduled cycles hold until the 24h window resets; the guard's `lastReset` plus 24 hours is the reset time.
 - The allowlist cannot be enumerated: the guard only answers `allowedTargets(address)` for a specific address, and `setTarget` emits no event. `npm run verify` checks the known vaults only; an extra allowlisted target would not be seen.
 - Replay: the guard accepts any `bytes32` decisionHash and does not block reuse. `npm run verify` prints a warning when one attestation backs several executed txs (the two live forced sends share one).
 - Between the final re-check and the transaction there is still a short window; the agent re-reads the mandate (ENS, hashes, limits, allowlist) and the paused flag of the Hedera guard right before sending (the Tachi cycle script re-checks the Tachi hash, limits, allowlist and paused flag) and aborts with a `policy-drift` HCS log, but only the guard enforces at execution time.

@@ -9,6 +9,7 @@ import { createHash as __ch } from 'crypto';
 const sha256hex = (t) => '0x' + __ch('sha256').update(String(t ?? '')).digest('hex');
 const EVIDENCE_ONLY = process.argv.includes('--evidence-only');
 for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('COULD NOT VERIFY (availability: ' + String(e?.message ?? e).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); });
+let summary = { linked: 0, bad: 0, unverified: 0 }; // declared first: the ENS/EAC block below updates it
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
 let g;
 for (let attempt = 0; attempt < 2 && !g; attempt++) { try { g = await ensGate({ dep }); } catch (e) { g = null; if (attempt === 0) await new Promise((r) => setTimeout(r, 4000)); else { console.log('COULD NOT VERIFY (availability: the gate threw:', String(e.message).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); } }
@@ -57,7 +58,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
     const fl = await readFleet(), acc = await rootAccounts();
     for (const x of fl) console.log('ENS fleet', x.name.padEnd(26), x.role.padEnd(15), x.addr, '| consent proof:', x.consent ? 'valid' : 'MISSING/INVALID', '| status:', x.status);
     console.log('ENS reign-agent.eth lists', acc.length, 'accounts on Hedera testnet (chain 296):', acc.map((a) => a.account.slice(0, 8) + (a.consent ? ' proven' : ' UNPROVEN')).join(', '));
-    const keysPath = process.env.KEYS; if (keysPath && fs.existsSync(keysPath)) { const k = JSON.parse(fs.readFileSync(keysPath, 'utf8')); const eacA = await mandateWriteBlocked(k.agent.privateKey), eacB = await crossNameWriteBlocked(k.agent.privateKey); console.log('EAC: agent key blocked from writing the mandate record:', eacA, '| executor key blocked from writing risk.reign-agent.eth status:', eacB); for (const v of [eacA, eacB]) { if (v === false) { summary.bad++; console.log('EAC check FAILED: a write that must be blocked was not blocked'); } else if (v !== true) { summary.unverified++; console.log('EAC check unproven (could not establish the block):', String(v)); } } }
+    const keysPath = process.env.KEYS; if (!(keysPath && fs.existsSync(keysPath))) { globalThis.__eacUnchecked = true; console.log('EAC checks skipped: set KEYS=<key file> to prove the write blocks (they need the agent key)'); } if (keysPath && fs.existsSync(keysPath)) { const k = JSON.parse(fs.readFileSync(keysPath, 'utf8')); const eacA = await mandateWriteBlocked(k.agent.privateKey), eacB = await crossNameWriteBlocked(k.agent.privateKey); console.log('EAC: agent key blocked from writing the mandate record:', eacA, '| executor key blocked from writing risk.reign-agent.eth status:', eacB); for (const v of [eacA, eacB]) { if (v === false) { summary.bad++; console.log('EAC check FAILED: a write that must be blocked was not blocked'); } else if (v !== true) { summary.unverified++; console.log('EAC check unproven (could not establish the block):', String(v)); } } }
     { // ERC-8004: the Identity Registry token for this agent must be owned by the executor address ENS lists, and point at the registration file
       const { createPublicClient, http, parseAbi } = await import('viem'); const { sepolia } = await import('viem/chains');
       const pubc = createPublicClient({ chain: sepolia, transport: http('https://ethereum-sepolia-rpc.publicnode.com') });
@@ -78,7 +79,6 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
 //  4. the ActionAllowed log was emitted by the guard address with the same decisionHash,
 //  5. decisionHash == sha256(target, toB, amount, risk.score, reasoningHash) recomputed from the attestation.
 // A missing receipt counts as NOT verified (it never counts as ok), however old the tx is.
-let summary = { linked: 0, bad: 0, unverified: 0 };
 const reuse = {};
 const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab3cac0a5ddef0cf4', '0x8da69e6497a9604464bf651de095132c6f5301d9d8768b1339bc26751e8bfe3c']);
 {
@@ -164,7 +164,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     if (off) summary.bad++;
   }
   { // aborted cycles and duplicate writes
-    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result' && x.event !== 'analyst-attestation' && x.event !== 'reasoning-record') cls[x.event] = (cls[x.event] || 0) + 1;
+    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result' && x.event !== 'analyst-attestation' && x.event !== 'reasoning-record' && x.event !== 'reasoning-missing') cls[x.event] = (cls[x.event] || 0) + 1;
     console.log('aborted/refused cycle messages by type:', Object.keys(cls).length ? JSON.stringify(cls) : 'none');
     { // exact reasoning text: sha256(text) must equal reasoningHash, and the attestation of the same decision must carry the same hash
       let ok = 0, bad = 0;
@@ -172,7 +172,13 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
       const withHash = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash).length;
       console.log('exact reasoning text published and matching its hash:', ok, 'of', withHash, 'attestations with a reasoningHash (older cycles published only the hash);', bad, 'mismatching');
       if (bad) summary.bad += bad;
-      { const recSeqs = msgs.filter((y) => y.event === 'reasoning-record').map((y) => y.seq); const cut = recSeqs.length ? Math.min(...recSeqs) : Infinity; const miss = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash && y.seq > cut && !msgs.some((z) => z.event === 'reasoning-record' && z.decisionId === y.decisionId)); if (miss.length) { summary.unverified += miss.length; console.log('REASONING TEXT NOT PUBLISHED for attestation seq', miss.map((y) => y.seq).join(','), '(after the first reasoning-record at seq ' + cut + '; exit 2, not a mismatch)'); } }
+      { const recSeqs = msgs.filter((y) => y.event === 'reasoning-record').map((y) => y.seq); const cut = recSeqs.length ? Math.min(...recSeqs) : Infinity; const miss = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash && y.seq > cut && !msgs.some((z) => z.event === 'reasoning-record' && z.decisionId === y.decisionId));
+        const nowS = Date.now() / 1000; const declared = [], inflight = [], real = [];
+        for (const y of miss) { const r = msgs.find((z) => z.event === 'result' && z.decisionId === y.decisionId); if (r && r.reasoningPublished === false) declared.push(y.seq); else if (!r && nowS - y.cts < 600) inflight.push(y.seq); else real.push(y.seq); }
+        if (declared.length) console.log('REASONING TEXT NOT PUBLISHED, DECLARED by the cycle itself (result.reasoningPublished=false) for attestation seq', declared.join(','), '(only the hash is on record; a warning, not a mismatch)');
+        if (inflight.length) console.log('IN FLIGHT: attestation seq', inflight.join(','), 'is under 10 minutes old and has no result yet; run verify again in a few minutes');
+        if (real.length) { summary.unverified += real.length; console.log('REASONING TEXT NOT PUBLISHED and not declared for attestation seq', real.join(','), '(after the first reasoning-record at seq ' + cut + '; exit 2, not a mismatch)'); }
+        if (inflight.length) globalThis.__inflight = true; }
       console.log('largest HCS message in the log:', Math.max(...raw.map((m) => m.raw.length)), 'bytes (single-chunk limit 1024; hashed fields are never shortened, an oversize write is refused)');
     }
     const seen = {}; let dup = 0; for (const x of msgs) if (x.decisionId && x.event) { const k = x.decisionId + '|' + x.event; if (seen[k]) dup++; seen[k] = 1; }
@@ -193,14 +199,15 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (g.tachiGuard && tachiAllow === null) notChecked.push('Tachi allowlist (allowedTargets)'); else if (g.tachiGuard) checked.push('Tachi allowlist (specific vault only)');
   if (globalThis.__tachiLinksUnchecked) notChecked.push('Tachi attestation links (read failed)');
   if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');
+  if (globalThis.__eacUnchecked) notChecked.push('EAC write blocks (no KEYS file)');
   console.log('SUMMARY checked:', checked.join(', '));
   console.log('NOTE inner calldata: the v1 guard builds the vault call itself from the declared amount; verify does not (and cannot) check calldata beyond the declared fields.');
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
   if (summary.bad) process.exit(1);
-  if (EVIDENCE_ONLY && g.liveUnavailable) { console.log('RESULT: INCOMPLETE (--evidence-only skipped the live gate re-read; exit 2, this is not a full pass)'); process.exit(2); }
-  if (g.ok && c.ok && (summary.unverified || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
+  if (EVIDENCE_ONLY && g.liveUnavailable) console.log('NOTE: live gate NOT re-read (--evidence-only was requested); exit code reflects the recorded evidence only, not a full pass.');
+  if (g.ok && c.ok && (summary.unverified || globalThis.__inflight || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }
 const liveLabel = g.liveUnavailable ? 'UNAVAILABLE (skipped)' : !g.ok ? 'MISMATCH (' + g.reason + ')' : (g.degraded || g.stale || !g.tachiGuard) ? 'OK, DEGRADED (' + [g.degraded, g.stale && 'ens-cache', !g.tachiGuard && 'tachi-unreachable'].filter(Boolean).join(',') + ')' : 'OK';
 console.log('RESULT evidence (HCS chain, tx links, risk replay):', c.ok && !summary.bad ? 'VERIFIED' : 'BROKEN');
