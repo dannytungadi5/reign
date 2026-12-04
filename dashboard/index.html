@@ -66,10 +66,13 @@ async function chain() {
   while (url) { const j = await (await fetch(url)).json(); msgs.push(...j.messages); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
   const raw = msgs.map((m) => Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0)));
   let ok = true; for (let i = 1; i < raw.length; i++) { if (JSON.parse(new TextDecoder().decode(raw[i])).prevHash !== await sha(raw[i - 1])) { ok = false; break; } }
-  $('chain').innerHTML = `<span>hash chain (recomputed in your browser, ${msgs.length} msgs)</span>${badge(ok, ok ? 'verified' : 'BROKEN')}`;
-  $('feed').innerHTML = raw.slice(1).reverse().map((r, i) => { const o = JSON.parse(new TextDecoder().decode(r));
+  const ageH = (Date.now() / 1000 - Number(msgs[msgs.length - 1].consensus_timestamp.split('.')[0])) / 3600;
+  $('chain').innerHTML = `<span>hash chain (recomputed in your browser, ${msgs.length} msgs)</span>${badge(ok, ok ? 'verified' : 'BROKEN')}` + `<span>last cycle message</span>${badge(ageH < 24, ageH < 1 ? 'under 1 hour ago' : ageH.toFixed(1) + ' hours ago' + (ageH < 24 ? '' : ' (agent idle: cycles are started by an external scheduler)'))}`;
+  $('feed').innerHTML = raw.slice().reverse().map((r, i) => { const o = JSON.parse(new TextDecoder().decode(r));
+    if (o.t === 'genesis') return `<div>#1 genesis: policyHash <code>${String(o.policyHash).slice(0, 12)}...</code></div>`;
+    const tachi = o.chain === 'tachi-signet';
     if (o.event === 'attestation') return `<div>#${msgs.length - i} attestation: risk <b>${o.risk.score}</b>, ${o.action.toB ? 'to B' : 'to A'} ${o.action.amount}, model <code>${o.model}</code>, sim <b class="${o.policy.simulated}">${o.policy.simulated}</b></div>`;
-    if (o.event === 'result') return `<div>#${msgs.length - i} result: <b class="${o.policy.result}">${o.policy.result}</b> (${o.policy.rule}) ${o.status} ${o.txHash ? `<a href="https://hashscan.io/testnet/transaction/${o.txHash}"><code>${o.txHash.slice(0, 12)}...</code></a>` : ''}</div>`;
+    if (o.event === 'result') return `<div>#${msgs.length - i} result: <b class="${o.policy.result}">${o.policy.result}</b> (${o.policy.rule}) ${o.status} ${o.txHash ? (tachi ? `Tachi Signet <code>${o.txHash.slice(0, 12)}...</code>` : `<a href="https://hashscan.io/testnet/transaction/${o.txHash}"><code>${o.txHash.slice(0, 12)}...</code></a>`) : ''}</div>`;
     return `<div>#${msgs.length - i} ${o.event}</div>`; }).join('');
 }
 function enf() {

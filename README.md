@@ -4,7 +4,7 @@
 
 This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
 
-**Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
+Last green run: `evidence/verify-20261204.txt`. **Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
 
 Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
 
@@ -119,21 +119,20 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - Mandate change = new deployment. Changing the policy is `setPolicy` plus ENS plus a new genesis; the agent and `npm run watch:policy` treat any `setPolicy` after deployment as a refusal, so the supported path for a changed mandate is a new deployment and new genesis, not an in-place edit.
 - Demo scale: the caps (1,000,000 per action, 2,500,000 per day) are accounting units, not real value.
 - The Tachi side has no HCS-style attestation: its attestations live on Hedera HCS only, so the Tachi leg is checked by guard state and transactions, not by an attestation chain.
-- Sats vs tinybars: the same limit number means sats on Tachi and tinybars on Hedera.
 - The cycle lock is per machine (a file with an owner token); two machines running cycles would not see each other.
+- A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event and the agent would refuse forever (`policy-events-missing`); the deployed guards were built with the real hash.
+- The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
+- Tachi outage: by default the agent keeps running Hedera-only and logs `degraded: tachi-unreachable`; set `REIGN_REQUIRE_TACHI=1` to refuse instead. `npm run verify` labels such a run `MATCH (DEGRADED ...)`.
+- The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
+
+## Verification and evidence
+
 - `npm run judge` is the 60-second path (same as `npm run verify`). `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
 - ENS identity: `npm run verify` also reads `reign.guard.hedera`, `reign.guard.tachi`, `reign.hcsTopic` and `agent-context` from ENS and compares them with `deployments.json`. The agent itself only reads `reign.policyHash` in its gate.
 - Risk arithmetic check: `npm run verify` checks that each attested score equals the weighted sum of its logged components; the raw inputs are not stored, so the components themselves are not recomputed.
-- A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event and the agent would refuse forever (`policy-events-missing`); the deployed guards were built with the real hash.
-- The `MockVault.sol` comment about real HBAR is inaccurate in tone: the HBAR is received and held, not used (see the first limit above and `specs/errata.md`).
-- The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
-- Tachi outage: by default the agent keeps running Hedera-only and logs `degraded: tachi-unreachable`; set `REIGN_REQUIRE_TACHI=1` to refuse instead. `npm run verify` labels such a run `MATCH (DEGRADED ...)`.
-- Policy events: an empty `PolicyChanged` log is reported as degraded (`policy-events-empty`), not refused, because the hash comparisons still run; a second event or a different hash refuses.
 - Tachi cycle evidence: `scripts/tachi-cycle.mjs allow|deny` runs the agent path on Tachi Signet (ENS gate, live data, risk, an HCS attestation BEFORE the Tachi transaction, then the transaction, then an HCS result with the Tachi tx hash). One allow (`CYCLE-ALLOW`, HCS seq 23 and 24) and one deny above the per-action cap (`CYCLE-DENY-LIMIT`, HCS seq 25 and 26) are recorded in `deployments.json`, and `npm run verify` links each Tachi tx to its attestation (same decisionHash, lower seq, one result per attestation, hash recomputed, receipt status equals the logged verdict). The decision in these two cycles is scripted (logged as model `scripted`), not LLM-sized. The attestation itself lives on Hedera HCS, not on Tachi: the Tachi guard has no log path, and adding one would need a new contract. Tachi is a signet with a mock vault.
-- Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
-- The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
-- The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
-- The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
+
+Further notes (units, Cancun evidence, dashboard dependencies, comment errata, policy-event degradation) are in `specs/errata.md`.
 
 ## Threat model in short
 

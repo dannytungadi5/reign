@@ -1,0 +1,32 @@
+# npm run verify, 2026-12-04T03:20Z, repo HEAD 939aea0
+
+ENS reign-agent.eth policyHash : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
+Hedera guard policyHash        : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
+Tachi guard policyHash         : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
+HCS genesis policyHash         : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
+keccak256(specs/policy.json)   : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
+Hedera guard limits            : maxPerAction=1000000 maxPerDay=2500000 riskThreshold=70
+Tachi guard limits             : maxPerAction=1000000 maxPerDay=2500000 riskThreshold=70
+MockVault.guard() == deployed guard : yes
+Hedera guard admin / agent     : 0xD29796E787B623F947a0eEc04Dee13d7b836f4B8 / 0xC3505824726780130BF103809507a128863a768c (different keys) | paused: false
+stale ENS cache: false | degraded: no
+MANDATE MATCH (all sources agree)
+HCS hash chain VERIFIED (26 messages; the last message has no successor, so it is not yet anchored)
+ENS record reign.guard.hedera matches deployments.json
+ENS record reign.guard.tachi matches deployments.json
+ENS record reign.hcsTopic matches deployments.json
+ENS record agent-context names Hedera guard+vault+topic matches deployments.json
+ENS record agent-context names Tachi guard+vault matches deployments.json
+note: legacy decisionHash formula (no target field) for 0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab3cac0a5ddef0cf4
+note: legacy decisionHash formula (no target field) for 0x8da69e6497a9604464bf651de095132c6f5301d9d8768b1339bc26751e8bfe3c
+Tachi txs attested before execution (HCS) and matching their receipt: 1 allow, 1 deny, 0 not linked, 0 not verified
+executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash): 2 ok, 0 not linked, 0 not verified (RPC)
+WARNING: decisionHash 0x5b5b47b9173e92bcac3defee381c5980afefc4aa43395fade194452d8d04ea7b was used by 2 executed txs (one attestation, several sends: replay is not blocked by the guard)
+risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed): 12 consistent, 0 inconsistent
+aborted/refused cycle messages by type: {"mandate-mismatch":1}
+duplicate (decisionId, event) HCS writes: 0
+degraded cycles in the HCS log (attestations with an ens.degraded flag): 1 of 12
+Tachi vault allowlisted on the Tachi guard: true
+SUMMARY checked: ENS policyHash, Hedera guard hash, HCS genesis, local policy.json, Hedera limits + vault allowlisted, HCS chain, tx-to-attestation links, Tachi guard hash + limits, Tachi allowlist (specific vault only)
+SUMMARY degraded: none
+SUMMARY not checked: none (the allowlist cannot be enumerated, only specific targets can be queried)
