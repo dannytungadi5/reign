@@ -19,7 +19,9 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 <section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
 </main>
 <script type="module">
-import { ethers } from 'https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm';
+// ethers is vendored (MIT, v6.17.0) so the page does not depend on a CDN; the CDN is only a fallback.
+let ethers;
+try { ({ ethers } = await import('./vendor/ethers-6.17.0.min.js')); } catch (e) { ({ ethers } = await import('https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm')); }
 const dep = await (await fetch('../deployments.json')).json();
 const H = dep.hederaTestnet, T = dep.tachiSignet;
 const $ = (id) => document.getElementById(id);

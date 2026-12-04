@@ -43,7 +43,7 @@ See `deployments.json`. Summary:
 every cycle:
   ENS gate     resolve own record; compare ENS, Hedera guard, Tachi guard, HCS genesis
                mismatch -> refuse, log "mandate-mismatch" to HCS
-               ENS RPC down -> 3 retries, then last-known-good with a stale flag
+               ENS read via 2 Sepolia RPCs (must agree); all down -> 3 retries, then last-known-good (max 15 min) with a stale flag
   data         CoinGecko (cached, refuses to act on stale data)
   risk         0.40 volatility + 0.30 liquidity + 0.30 momentum, 0-100 (agent/src/risk.mjs)
   decision     LLM sizes the move inside the cap (temperature 0, model name logged);
@@ -106,7 +106,7 @@ Strategy A is the stable leg (fixed 4% APY), strategy B is the HBAR leg. (A comm
 - `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
 - The same limit number means different value on each chain (units are sats on Tachi and tinybars on Hedera).
 - Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
-- The dashboard reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
+- The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
 - The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
 
@@ -114,7 +114,9 @@ Strategy A is the stable leg (fixed 4% APY), strategy B is the HBAR leg. (A comm
 
 - Compromised agent key: it can only propose inside the caps (per action and per 24h window, up to 2x at a window boundary) to the allowlisted vault. It cannot change policy or call the vault. Every action is attested to HCS before it is sent.
 - Compromised admin key: it can change the policy and caps. The agent then sees a hash or limit mismatch and refuses, but an attacker who also controls the agent key is not stopped by the contract.
-- Public RPCs (one Sepolia, Hashio, one mirror node, one Tachi daemon) are assumed honest.
+- Public RPCs are assumed honest, with partial redundancy: ENS is read through two Sepolia RPCs (they must agree; one down = logged degraded mode, disagreement = refuse) and the Hedera guard hash through Hashio and the mirror node (same rule). The HCS topic and the Tachi daemon are single sources.
+
+`npm run watch:policy` lists the Hedera guard's `PolicyChanged` and `Paused` events from the mirror node and fails if the policy was changed after deployment.
 
 Full technical spec: `specs/architecture.md`.
 

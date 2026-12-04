@@ -6,7 +6,11 @@ import { sepolia } from 'viem/chains';
 import { ethers } from 'ethers';
 import { readTopic } from './hcs.mjs';
 const REGISTRY = '0x67b728a792e789a8978b30cf1b3b641f19354b43'; // ENSv2 Sepolia ETHRegistry (resolver is read from it, not hardcoded)
-const pub = createPublicClient({ chain: sepolia, transport: http(process.env.SEPOLIA_RPC || 'https://ethereum-sepolia-rpc.publicnode.com') });
+// Two independent Sepolia RPCs: both are asked, and they must agree. One failing = degraded (logged); disagreement = refuse.
+const SEPOLIA_RPCS = (process.env.SEPOLIA_RPC ? process.env.SEPOLIA_RPC.split(',') : ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.gateway.tenderly.co']);
+const pubs = SEPOLIA_RPCS.map((u) => createPublicClient({ chain: sepolia, transport: http(u) }));
+const pub = pubs[0];
+const MIRROR = 'https://testnet.mirrornode.hedera.com';
 const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
 import { namehash } from 'viem';
 let lastGood = null, lastGoodAt = 0;
@@ -38,21 +42,33 @@ export function limitDiffs(onchain, expected) {
 export async function ensGate({ dep, tachiRpcGuardHash }) {
   const res = { ens: null, hederaGuard: null, tachiGuard: null, hcsGenesis: null, local: null, stale: false };
   try {
+    const readEns = async (c) => {
+      const resolver = await c.readContract({ address: REGISTRY, abi: parseAbi(['function getResolver(string label) view returns (address)']), functionName: 'getResolver', args: ['reign-agent'] });
+      const text = await c.readContract({ address: resolver, abi: textAbi, functionName: 'text', args: [namehash('reign-agent.eth'), 'reign.policyHash'] });
+      return { resolver, text };
+    };
     let err;
     for (let i = 0; i < 3; i++) {
-      try {
-        const resolver = await pub.readContract({ address: REGISTRY, abi: parseAbi(['function getResolver(string label) view returns (address)']), functionName: 'getResolver', args: ['reign-agent'] });
-        res.resolver = resolver;
-        res.ens = await pub.readContract({ address: resolver, abi: textAbi, functionName: 'text', args: [namehash('reign-agent.eth'), 'reign.policyHash'] });
-        err = null; break;
-      } catch (e) { err = e; }
+      const rs = (await Promise.allSettled(pubs.map(readEns))).filter((r) => r.status === 'fulfilled').map((r) => r.value);
+      if (!rs.length) { err = new Error('all Sepolia RPCs failed'); continue; }
+      if (rs.some((r) => r.text.toLowerCase() !== rs[0].text.toLowerCase() || r.resolver.toLowerCase() !== rs[0].resolver.toLowerCase())) return { ok: false, reason: 'ens-rpc-disagree', ...res };
+      res.resolver = rs[0].resolver; res.ens = rs[0].text;
+      if (rs.length < pubs.length) res.degraded = 'ens-single-rpc';
+      err = null; break;
     }
     if (err) throw err;
     lastGood = res.ens; lastGoodAt = Date.now();
   } catch (e) { if (lastGood && Date.now() - lastGoodAt < STALE_ENS_MAX_MS) { res.ens = lastGood; res.stale = true; } else return { ok: false, reason: 'ens-unreachable', ...res }; }
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
-  res.hederaGuard = (await new ethers.Contract(dep.hederaTestnet.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash()).toLowerCase();
-  try { res.tachiGuard = (await (tachiRpcGuardHash ? tachiRpcGuardHash() : tachiGuardHash(dep))).toLowerCase(); } catch (e) { res.tachiGuard = null; res.degraded = 'tachi-unreachable'; }
+  // Hedera guard hash from two independent paths: Hashio JSON-RPC and the mirror node contract call. They must agree.
+  const hashioP = new ethers.Contract(dep.hederaTestnet.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash().then((x) => x.toLowerCase());
+  const mirrorP = fetch(MIRROR + '/api/v1/contracts/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: dep.hederaTestnet.guard, data: ethers.id('policyHash()').slice(0, 10) }), signal: AbortSignal.timeout(15000) }).then((r) => r.json()).then((j) => { if (!/^0x[0-9a-f]{64}$/i.test(j.result || '')) throw new Error('bad mirror result'); return j.result.toLowerCase(); });
+  const hs = (await Promise.allSettled([hashioP, mirrorP])).filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!hs.length) throw new Error('Hedera guard unreadable on both Hashio and the mirror node');
+  if (hs.some((x) => x !== hs[0])) return { ok: false, reason: 'hedera-rpc-disagree', ...res };
+  res.hederaGuard = hs[0];
+  if (hs.length < 2) res.degraded = [res.degraded, 'hedera-single-path'].filter(Boolean).join(',');
+  try { res.tachiGuard = (await (tachiRpcGuardHash ? tachiRpcGuardHash() : tachiGuardHash(dep))).toLowerCase(); } catch (e) { res.tachiGuard = null; res.degraded = [res.degraded, 'tachi-unreachable'].filter(Boolean).join(','); }
   const g = (await readTopic(dep.hederaTestnet.hcsTopic))[0];
   const go = g ? JSON.parse(g.raw.toString()) : null;
   res.hcsGenesis = go && go.t === 'genesis' ? go.policyHash.toLowerCase() : null;
