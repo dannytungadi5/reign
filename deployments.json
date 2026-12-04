@@ -44,7 +44,8 @@
         "hash": "0x2c4678fa1d1bd96d60138e55022f10967dc5534e3a07242f02f685f8166ba4bc",
         "status": 0
       }
-    }
+    },
+    "realHbarDepositTx": "0x5046d15bc3afffff9d2481ffcd10b42bb119b1b7ccec11603a3e713bf0ace3c4"
   },
   "ens": "reign-agent.eth (Sepolia)",
   "ensResolver": "0xC069a3f2eC6e910DC658d68D0Af669847318e241"

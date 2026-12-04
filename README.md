@@ -91,7 +91,7 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 
 ## Honest limits
 
-- Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue.
+- Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue. Real testnet HBAR was deposited into the Hedera vault (tx `0x5046d15b...ce3c4`, `npm run deposit:hbar`); the strategy balances are accounting units and rebalancing moves those units, not the HBAR.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
 - The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
 
