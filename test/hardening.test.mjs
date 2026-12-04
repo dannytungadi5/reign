@@ -69,3 +69,18 @@ test('EAC proof only accepts the exact denial selector; any other failure stays 
   assert.match(String(revertedOrUnproven({ walk: () => null, message: 'HTTP request failed: timeout' })), /^unproven/);
   assert.match(String(revertedOrUnproven(new Error('execution reverted'))), /^unproven/);
 });
+test('dashboard esc() neutralises markup (extracted from index.html, run in isolation)', async () => {
+  const fs = await import('fs'); const vm = await import('vm');
+  const html = fs.readFileSync(new URL('../dashboard/index.html', import.meta.url), 'utf8');
+  const m = html.match(/^const esc = (.+);$/m);
+  assert.ok(m, 'esc() definition not found at module scope');
+  const esc = vm.runInNewContext('(' + m[1] + ')');
+  const out = esc('<img src=x onerror=alert(1)>"\'&');
+  assert.ok(!/[<>"']/.test(out), 'unescaped characters left: ' + out);
+  assert.match(out, /&lt;img/);
+});
+test('tachi-cycle marks the result as logged only after the write succeeds', async () => {
+  const fs = await import('fs'); const src = fs.readFileSync(new URL('../scripts/tachi-cycle.mjs', import.meta.url), 'utf8');
+  const w = src.indexOf('post = await logToHCS(ctx, resRec)'), f = src.indexOf('resultLogged = true', w);
+  assert.ok(w > 0 && f > w && src.indexOf('resultLogged = true') === f, 'resultLogged must not be set before the result write');
+});
