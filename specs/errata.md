@@ -6,3 +6,4 @@ Corrections to statements in the deployed sources, kept here because the hashed 
 - Some comments in `PolicyGuard.sol` say "rolling", or that `decisionHash` "binds" the risk score. Neither is true of the code: the hash is an unchecked `bytes32`. The comments stay because editing them changes the compiler metadata and so the bytecode compared against the deployed contracts.
 - The first two live executed transactions used a decisionHash formula without the `target` field. `npm run verify` accepts both formulas.
 - Those two transactions were forced sends that reuse one attestation. The guard does not block reuse.
+- The onchain `agent-context` ENS text says the agent resolves the record "before every action". The agent resolves it at the start of every cycle and re-checks right before sending. The record was not rewritten.

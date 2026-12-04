@@ -1,5 +1,5 @@
 {
-  "note": "Start value is 10 units. Fee is charged on each moved amount. Rule policy only; in-sample thresholds; no slippage.",
+  "note": "Start value is 10 units. Fee is charged on each moved amount. Rule policy only; in-sample thresholds; no slippage. byApyA: strategy A yield 0%, 4%, 8% at 10 bps fee (B is the HBAR price with no yield, so the lean-to-B rule is tested against an A that pays more or less).",
   "windows": [
     {
       "window": "current",
@@ -7,33 +7,33 @@
       "to": "2026-12-04",
       "byFeeBps": {
         "0": {
-          "final": 9.68,
-          "buyHold": 8.143,
-          "allB": 6.188,
+          "final": 9.673,
+          "buyHold": 8.108,
+          "allB": 6.117,
           "moves": 85,
           "maxDrawdownPct": 8.8,
           "buyHoldMaxDrawdownPct": 35.1
         },
         "5": {
-          "final": 9.67,
-          "buyHold": 8.143,
-          "allB": 6.188,
+          "final": 9.663,
+          "buyHold": 8.108,
+          "allB": 6.117,
           "moves": 85,
           "maxDrawdownPct": 8.8,
           "buyHoldMaxDrawdownPct": 35.1
         },
         "10": {
-          "final": 9.661,
-          "buyHold": 8.143,
-          "allB": 6.188,
+          "final": 9.654,
+          "buyHold": 8.108,
+          "allB": 6.117,
           "moves": 85,
           "maxDrawdownPct": 8.8,
           "buyHoldMaxDrawdownPct": 35.1
         },
         "30": {
-          "final": 9.623,
-          "buyHold": 8.143,
-          "allB": 6.188,
+          "final": 9.616,
+          "buyHold": 8.108,
+          "allB": 6.117,
           "moves": 85,
           "maxDrawdownPct": 8.9,
           "buyHoldMaxDrawdownPct": 35.1
@@ -78,6 +78,125 @@
           "buyHoldMaxDrawdownPct": 10.6
         }
       }
+    },
+    {
+      "window": "third (out-of-sample, older)",
+      "from": "2026-03-11",
+      "to": "2026-06-08",
+      "byFeeBps": {
+        "0": {
+          "final": 9.824,
+          "buyHold": 9.355,
+          "allB": 8.612,
+          "moves": 88,
+          "maxDrawdownPct": 4.8,
+          "buyHoldMaxDrawdownPct": 10
+        },
+        "5": {
+          "final": 9.814,
+          "buyHold": 9.355,
+          "allB": 8.612,
+          "moves": 88,
+          "maxDrawdownPct": 4.8,
+          "buyHoldMaxDrawdownPct": 10
+        },
+        "10": {
+          "final": 9.804,
+          "buyHold": 9.355,
+          "allB": 8.612,
+          "moves": 88,
+          "maxDrawdownPct": 4.8,
+          "buyHoldMaxDrawdownPct": 10
+        },
+        "30": {
+          "final": 9.765,
+          "buyHold": 9.355,
+          "allB": 8.612,
+          "moves": 88,
+          "maxDrawdownPct": 4.9,
+          "buyHoldMaxDrawdownPct": 10
+        }
+      }
     }
-  ]
+  ],
+  "byApyA": {
+    "current": {
+      "0%": {
+        "final": 9.57,
+        "buyHold": 8.059,
+        "allB": 6.117,
+        "moves": 85,
+        "maxDrawdownPct": 9,
+        "buyHoldMaxDrawdownPct": 35.4
+      },
+      "4%": {
+        "final": 9.654,
+        "buyHold": 8.108,
+        "allB": 6.117,
+        "moves": 85,
+        "maxDrawdownPct": 8.8,
+        "buyHoldMaxDrawdownPct": 35.1
+      },
+      "8%": {
+        "final": 9.739,
+        "buyHold": 8.157,
+        "allB": 6.117,
+        "moves": 85,
+        "maxDrawdownPct": 8.8,
+        "buyHoldMaxDrawdownPct": 34.8
+      }
+    },
+    "previous (out-of-sample)": {
+      "0%": {
+        "final": 9.76,
+        "buyHold": 9.934,
+        "allB": 9.869,
+        "moves": 89,
+        "maxDrawdownPct": 2.4,
+        "buyHoldMaxDrawdownPct": 10.9
+      },
+      "4%": {
+        "final": 9.851,
+        "buyHold": 9.983,
+        "allB": 9.869,
+        "moves": 89,
+        "maxDrawdownPct": 2,
+        "buyHoldMaxDrawdownPct": 10.6
+      },
+      "8%": {
+        "final": 9.943,
+        "buyHold": 10.033,
+        "allB": 9.869,
+        "moves": 89,
+        "maxDrawdownPct": 2,
+        "buyHoldMaxDrawdownPct": 10.3
+      }
+    },
+    "third (out-of-sample, older)": {
+      "0%": {
+        "final": 9.716,
+        "buyHold": 9.306,
+        "allB": 8.612,
+        "moves": 88,
+        "maxDrawdownPct": 4.9,
+        "buyHoldMaxDrawdownPct": 10.4
+      },
+      "4%": {
+        "final": 9.804,
+        "buyHold": 9.355,
+        "allB": 8.612,
+        "moves": 88,
+        "maxDrawdownPct": 4.8,
+        "buyHoldMaxDrawdownPct": 10
+      },
+      "8%": {
+        "final": 9.893,
+        "buyHold": 9.405,
+        "allB": 8.612,
+        "moves": 88,
+        "maxDrawdownPct": 4.8,
+        "buyHoldMaxDrawdownPct": 9.9
+      }
+    }
+  }
 }

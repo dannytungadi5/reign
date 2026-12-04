@@ -25,6 +25,22 @@ console.log('stale ENS cache:', !!g.stale, '| degraded:', g.degraded ?? 'no');
 console.log('MANDATE', g.ok ? 'MATCH (all available sources agree)' : 'MISMATCH (' + g.reason + (g.limitDiffs ? ': ' + g.limitDiffs.join(',') : '') + ')');
 const c = verifyChain(await readTopic(dep.hederaTestnet.hcsTopic));
 console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last message has no successor, so it is not yet anchored)` : `BROKEN at seq ${c.brokenAt}`);
+// ENS identity records: the guard addresses and HCS topic published in ENS must equal deployments.json, and agent-context must name the same guards, vaults and topic.
+{
+  const { createPublicClient, http, parseAbi, namehash } = await import('viem');
+  const { sepolia } = await import('viem/chains');
+  const pc = createPublicClient({ chain: sepolia, transport: http('https://ethereum-sepolia-rpc.publicnode.com') });
+  const abi = parseAbi(['function text(bytes32,string) view returns (string)']);
+  const t = (k) => pc.readContract({ address: g.resolver, abi, functionName: 'text', args: [namehash('reign-agent.eth'), k] });
+  try {
+    const H = dep.hederaTestnet, T = dep.tachiSignet;
+    const [gh, gt, topicRec, ctx] = await Promise.all([t('reign.guard.hedera'), t('reign.guard.tachi'), t('reign.hcsTopic'), t('agent-context')]);
+    const eq = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+    const checks = { 'reign.guard.hedera': eq(gh, H.guard), 'reign.guard.tachi': eq(gt, T.guard), 'reign.hcsTopic': eq(topicRec, H.hcsTopic), 'agent-context names Hedera guard+vault+topic': [H.guard, H.vault, H.hcsTopic].every((x) => ctx.toLowerCase().includes(x.toLowerCase())), 'agent-context names Tachi guard+vault': [T.guard, T.vault].every((x) => ctx.toLowerCase().includes(x.toLowerCase())) };
+    for (const [k, v] of Object.entries(checks)) console.log('ENS record', k, v ? 'matches deployments.json' : 'DIFFERS from deployments.json');
+    if (Object.values(checks).some((v) => !v)) { console.log('ENS identity records do not match the deployment'); process.exit(1); }
+  } catch (e) { console.log('ENS identity records NOT checked (read failed):', String(e.message).slice(0, 80)); }
+}
 // Link each executed tx to its HCS attestation. Per executed result message:
 //  1. an attestation with the SAME decisionHash and a LOWER sequence number exists,
 //  2. its consensus time is before the tx block time,
@@ -74,6 +90,12 @@ const reuse = {};
   }
   console.log('executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash):', summary.linked, 'ok,', summary.bad, 'not linked,', summary.unverified, 'not verified (RPC)');
   for (const [h, n] of Object.entries(reuse)) if (n > 1) console.log('WARNING: decisionHash', h, 'was used by', n, 'executed txs (one attestation, several sends: replay is not blocked by the guard)');
+  { // replay of the risk score: score must equal round(0.4 vol + 0.3 liq + 0.3 mom) from the logged components, and flags must follow the >65 rule
+    let ok = 0, off = 0;
+    for (const a of msgs.filter((x) => x.event === 'attestation' && x.risk?.components)) { const c = a.risk.components; const sc = Math.round(0.4 * c.vol + 0.3 * c.liq + 0.3 * c.mom); const fl = [c.vol > 65 && 'high-vol', c.liq > 65 && 'thin-liquidity', c.mom > 65 && 'drawdown'].filter(Boolean).join(','); if (Math.abs(sc - a.risk.score) <= 1 && fl === (a.risk.flags || []).join(',')) ok++; else { off++; console.log('RISK REPLAY MISMATCH at seq', a.seq, 'logged', a.risk.score, 'recomputed', sc); } }
+    console.log('risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed):', ok, 'consistent,', off, 'inconsistent');
+    if (off) summary.bad++;
+  }
   console.log('degraded cycles in the HCS log (attestations with an ens.degraded flag):', msgs.filter((x) => x.event === 'attestation' && x.ens?.degraded).length, 'of', msgs.filter((x) => x.event === 'attestation').length);
 }
 // Summary: what was checked, what ran degraded, what was not checked.
