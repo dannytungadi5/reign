@@ -1,6 +1,6 @@
 # AI usage
 
-Summary: AI tools were used heavily. The human owner set the idea, the mandate design, every product decision and the verification standard; an AI coding agent wrote most of the code under that direction.
+Summary: AI-implemented, human-architected, owner-reviewed. AI tools were used heavily. The human owner set the idea, the mandate design, every product decision and the verification standard; an AI coding agent wrote most of the code under that direction.
 
 ## Where AI was used, by file
 
