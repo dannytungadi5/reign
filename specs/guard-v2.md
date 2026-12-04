@@ -15,3 +15,12 @@ Not changed: the risk score is still self-reported by the agent (v2 commits to i
 Size note: Tachi caps a deploy at 1,000,000 gas, so v2 uses custom errors and drops some setter validation and events to fit (deploy used 952,102 gas).
 
 Tests: `npx hardhat test test/PolicyGuardV2.test.ts`. Live: `KEYS=... node scripts/tachi-v2.mjs demo` ran one allow (matching amounts) and one deny (calldata amount 900000, declared 100000, reverted with `Deny_amount_binding`).
+
+## Limits found in review (the deployed v2 is not changed)
+
+- Amount binding is positional: it checks the one calldata word at the configured `amountArg`. It is exact for the configured `rebalance(uint256,bool)` rule. It does not prove that an arbitrary venue uses that word as the amount that moves value, so v2 is not a general guard for any venue without a per-venue rule review.
+- Rules key on a 4-byte selector at an exact target address; the target's code is not pinned.
+- `decisionHash` dedupes the exact tuple only; changing `deadline` or `reasoningHash` gives a new hash for the same call. The daily and per-action caps still apply.
+- Calls to an allowlisted address with no code succeed and are counted; fund safety holds, accounting does not.
+- The daily window is a fixed 24 hours from the last reset, as in v1 (a spend straddling the reset can reach about 2x the daily cap).
+- No zero-address checks, no setter validation (a threshold of 0 blocks all actions), and no events for target, rule or pause changes.
