@@ -6,7 +6,7 @@ This is a testnet reference implementation of the mandate mechanism. The vault i
 
 Last green run: `evidence/verify-20261204.txt`. **Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
 
-Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
+Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places (ENS, the Hedera guard, the Tachi guard, the HCS genesis message). The agent compares those four plus the local `specs/policy.json` (five sources) and both guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
 
 1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
 2. the **PolicyGuard** contract on **Hedera testnet**
@@ -82,7 +82,7 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 
 - `npm test`: 14 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
 - `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
-- `npm run test:agent`: 26 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:agent`: 27 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 
 ## Attack scenes
 

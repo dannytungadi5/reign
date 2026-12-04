@@ -55,6 +55,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
   const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
+  // The exact model text, so sha256(reasoning) can be checked against the attestation's reasoningHash. Never shortened; if it does not fit one HCS message the write is refused and only the hash stays.
+  try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.

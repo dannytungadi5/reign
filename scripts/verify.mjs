@@ -5,6 +5,8 @@ import { ethers } from 'ethers';
 import { ensGate } from '../agent/src/ens.mjs';
 import { readTopic, verifyChain } from '../agent/src/hcs.mjs';
 import { classify } from '../agent/src/classify.mjs';
+import { createHash as __ch } from 'crypto';
+const sha256hex = (t) => '0x' + __ch('sha256').update(String(t ?? '')).digest('hex');
 const EVIDENCE_ONLY = process.argv.includes('--evidence-only');
 for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('COULD NOT VERIFY (availability: ' + String(e?.message ?? e).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); });
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
@@ -160,8 +162,16 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     if (off) summary.bad++;
   }
   { // aborted cycles and duplicate writes
-    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result' && x.event !== 'analyst-attestation') cls[x.event] = (cls[x.event] || 0) + 1;
+    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result' && x.event !== 'analyst-attestation' && x.event !== 'reasoning-record') cls[x.event] = (cls[x.event] || 0) + 1;
     console.log('aborted/refused cycle messages by type:', Object.keys(cls).length ? JSON.stringify(cls) : 'none');
+    { // exact reasoning text: sha256(text) must equal reasoningHash, and the attestation of the same decision must carry the same hash
+      let ok = 0, bad = 0;
+      for (const x of msgs.filter((y) => y.event === 'reasoning-record')) { const a = msgs.find((y) => y.event === 'attestation' && y.decisionId === x.decisionId); if (a && a.reasoningHash === x.reasoningHash && sha256hex(x.reasoning) === x.reasoningHash) ok++; else { bad++; console.log('REASONING RECORD MISMATCH at seq', x.seq); } }
+      const withHash = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash).length;
+      console.log('exact reasoning text published and matching its hash:', ok, 'of', withHash, 'attestations with a reasoningHash (older cycles published only the hash);', bad, 'mismatching');
+      if (bad) summary.bad += bad;
+      console.log('largest HCS message in the log:', Math.max(...raw.map((m) => m.raw.length)), 'bytes (single-chunk limit 1024; hashed fields are never shortened, an oversize write is refused)');
+    }
     const seen = {}; let dup = 0; for (const x of msgs) if (x.decisionId && x.event) { const k = x.decisionId + '|' + x.event; if (seen[k]) dup++; seen[k] = 1; }
     console.log('duplicate (decisionId, event) HCS writes:', dup); if (dup) summary.bad++;
   }

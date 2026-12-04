@@ -39,6 +39,7 @@ try {
   const decisionHash = sha(JSON.stringify({ target, toB, amount, risk: risk.score, reasoningHash }));
   const sim = simulate({ amount }, risk, policy, T.vault, 0); if (mode === 'deny-target') { sim.result = 'deny'; sim.rule = 'target'; }
   const pre = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target, amount: String(amount), toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
+  try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning, reasoningHash }); } catch (e) { console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
   console.log('attested before tx: HCS seq', pre.seq, 'simulate:', sim.result, sim.rule);
   const priv = Buffer.from(keys.agent.privateKey.slice(2), 'hex');
   const pubKey = Buffer.from(schnorr.getPublicKey(priv)).toString('hex');
@@ -53,7 +54,7 @@ try {
   const selOf = (sig) => keccak256(toHex(sig)).slice(2, 10);
   const pausedNow = (await view(selOf('paused()'))) !== 0n;
   const allowedNow = (await view(selOf('allowedTargets(address)'), T.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== 0n;
-  if (pausedNow || !allowedNow) { console.log('policy-drift on the Tachi guard before sending:', pausedNow ? 'paused' : 'vault not allowlisted'); try { await logToHCS(ctx, { ...base, event: 'policy-drift', class: 'refused', gate: { reason: pausedNow ? 'tachi-paused' : 'tachi-vault-not-allowlisted' } }); } catch {} process.exit(1); }
+  if (pausedNow || !allowedNow) { console.log('policy-drift on the Tachi guard before sending:', pausedNow ? 'paused' : 'vault not allowlisted'); try { await logToHCS(ctx, { ...base, event: 'policy-drift', class: 'refused', gate: { reason: pausedNow ? 'tachi-paused' : 'tachi-vault-not-allowlisted' } }); } catch {} process.exitCode = 1; throw new Error('gate-refused'); } // throw (not process.exit) so the finally block releases the lock
   if (BigInt(vtx.amount) <= 1n) throw new Error('vtxo too small');
   const nonce = BigInt(await client.getEvmNonce(pubKey));
   const common = { inputs: [vtx.id], pubKey, nonce, gasLimit, gasPrice: 1n, to: T.guard, data };
