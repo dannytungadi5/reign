@@ -116,6 +116,8 @@ This is a reference implementation of the mandate mechanism, not a product. To m
   - **Natural decision-and-execute cycle (no forcing).** The decision prompt is a smart-DCA mandate (tranche toward strategy B while risk < 60, sized by the risk components; back to A at risk 60 or more; hold only on stated conditions). Cycle at 2026-12-04 03:43Z: model `gpt-6-luna-classic` at temperature 0 sized 840000 units, attestation HCS seq 29, tx `0x7eeb58882886643f620e1850d6cc9c2ec04524bd3f9b0ae6c6e0569095bff409`, result seq 30, linked 1:1 by `npm run verify`. Earlier cycles under a more conservative prompt held; those holds are in the HCS log too. The prompt change is in git history.
 - **Tachi, "Best Agentic App on Bitcoin with Tachi"**: the "guarded agentic DeFi" idea. The same PolicyGuard runs on Tachi Signet, paid with Tachi VTXOs. One allowed and several rejected actions are onchain, including the agent key trying to bypass the guard.
 
+The agent is also registered in the ERC-8004 Identity Registry on Ethereum Sepolia (agentId 11575, registry `0x8004A818BFB912233c491871b3d84c89A494BD9e`, registration file `dashboard/agent-registration.json`). `npm run verify` checks that the token is owned by the executor address ENS lists. This is identity only; no reputation or validation entries exist.
+
 ## Honest limits
 
 - Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue. Real testnet HBAR was deposited into the Hedera vault (tx `0x5046d15b...ce3c4`, `npm run deposit:hbar`); the strategy balances are accounting units and rebalancing moves those units, not the HBAR. The vault has no withdraw function, so that 1 HBAR is held, not deployed. Comments in `MockVault.sol` that mention real money movement describe this deposit only.

@@ -56,6 +56,14 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
     for (const x of fl) console.log('ENS fleet', x.name.padEnd(26), x.role.padEnd(15), x.addr, '| consent proof:', x.consent ? 'valid' : 'MISSING/INVALID', '| status:', x.status);
     console.log('ENS reign-agent.eth lists', acc.length, 'accounts on Hedera testnet (chain 296):', acc.map((a) => a.account.slice(0, 8) + (a.consent ? ' proven' : ' UNPROVEN')).join(', '));
     const keysPath = process.env.KEYS; if (keysPath && fs.existsSync(keysPath)) { const k = JSON.parse(fs.readFileSync(keysPath, 'utf8')); console.log('EAC: agent key blocked from writing the mandate record:', await mandateWriteBlocked(k.agent.privateKey), '| executor key blocked from writing risk.reign-agent.eth status:', await crossNameWriteBlocked(k.agent.privateKey)); }
+    { // ERC-8004: the Identity Registry token for this agent must be owned by the executor address ENS lists, and point at the registration file
+      const { createPublicClient, http, parseAbi } = await import('viem'); const { sepolia } = await import('viem/chains');
+      const pubc = createPublicClient({ chain: sepolia, transport: http('https://ethereum-sepolia-rpc.publicnode.com') });
+      const a8 = parseAbi(['function ownerOf(uint256) view returns (address)', 'function tokenURI(uint256) view returns (string)']), R8 = '0x8004A818BFB912233c491871b3d84c89A494BD9e';
+      const own = await pubc.readContract({ address: R8, abi: a8, functionName: 'ownerOf', args: [11575n] }), uri = await pubc.readContract({ address: R8, abi: a8, functionName: 'tokenURI', args: [11575n] });
+      const ex = fl.find((x) => x.name.startsWith('executor.'));
+      console.log('ERC-8004 (Sepolia Identity Registry, agentId 11575): owner', own, own.toLowerCase() === String(ex?.addr).toLowerCase() ? '= executor.reign-agent.eth address' : 'DIFFERS from the ENS executor address', '| tokenURI', uri);
+    }
     if (fl.some((x) => !x.consent) || acc.some((a) => !a.consent)) { console.log('ENS fleet consent proofs do not all verify'); process.exit(1); }
   } catch (e) { console.log('ENS fleet NOT VERIFIED (read failed):', String(e.message).slice(0, 80)); globalThis.__identityUnchecked = true; }
 }
