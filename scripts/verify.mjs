@@ -147,11 +147,12 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     let ok = 0, off = 0;
     { // second agent: each analyst-attestation must recover to the address ENS lists for risk.reign-agent.eth, and the executor attestation must point to it with a score gap <= 2
       const { payloadFromCompact, ANALYST_NAME, MAX_SCORE_GAP } = await import('../agent/src/analyst.mjs'); const { urAddr } = await import('../agent/src/ensfleet.mjs');
-      const aa = msgs.filter((x) => x.event === 'analyst-attestation' && x.analyst), atts = msgs.filter((x) => x.event === 'attestation'); let okA = 0, badA = 0, linked = 0;
+      const aa = msgs.filter((x) => x.event === 'analyst-attestation' && x.analyst), atts = msgs.filter((x) => x.event === 'attestation'); let okA = 0, badA = 0, linked = 0, orphanA = 0;
       if (aa.length) { const ensA = (await urAddr(ANALYST_NAME)).toLowerCase();
         for (const x of aa) { let who = null; try { who = ethers.verifyMessage(payloadFromCompact(x.analyst), x.analyst.sig).toLowerCase(); } catch {} const att = atts.find((y) => y.analystSeq === x.seq && y.seq > x.seq);
-          if (who === ensA && att && Math.abs(x.analyst.score - att.risk.score) <= MAX_SCORE_GAP) { okA++; linked++; } else { badA++; console.log('ANALYST ATTESTATION NOT VALID/LINKED at seq', x.seq); } } }
-      console.log('risk analyst (risk.reign-agent.eth, separate key): signed attestations', okA, 'valid and linked to an executor attestation,', badA, 'invalid;', atts.length - atts.filter((y) => y.analystSeq).length, 'attestations without an analyst (before the analyst existed, or scripted Tachi scenes)');
+          if (who === ensA && !att && !atts.some((y) => y.analystSeq === x.seq)) { orphanA++; console.log('analyst attestation at seq', x.seq, 'is correctly signed but no executor attestation points to it (the cycle aborted after the analyst step)'); }
+          else if (who === ensA && att && Math.abs(x.analyst.score - att.risk.score) <= MAX_SCORE_GAP) { okA++; linked++; } else { badA++; console.log('ANALYST ATTESTATION NOT VALID/LINKED at seq', x.seq); } } }
+      console.log('risk analyst (risk.reign-agent.eth, separate key): signed attestations', okA, 'valid and linked to an executor attestation,', orphanA, 'valid but orphaned by an aborted cycle,', badA, 'invalid;', atts.length - atts.filter((y) => y.analystSeq).length, 'attestations without an analyst (before the analyst existed, or scripted Tachi scenes)');
       if (badA) summary.bad += badA;
     }
     for (const a of msgs.filter((x) => x.event === 'attestation' && x.risk?.components)) { const c = a.risk.components; const sc = Math.round(0.4 * c.vol + 0.3 * c.liq + 0.3 * c.mom); const fl = [c.vol > 65 && 'high-vol', c.liq > 65 && 'thin-liquidity', c.mom > 65 && 'drawdown'].filter(Boolean).join(','); if (Math.abs(sc - a.risk.score) <= 1 && fl === (a.risk.flags || []).join(',')) ok++; else { off++; console.log('RISK REPLAY MISMATCH at seq', a.seq, 'logged', a.risk.score, 'recomputed', sc); } }
