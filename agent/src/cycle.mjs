@@ -15,7 +15,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   let gate;
   try { gate = await ensGate({ dep }); } catch (e) { gate = { ok: false, reason: 'gate-error: ' + String(e.message).slice(0, 120) }; }
   if (!gate.ok) {
-    const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
+    // Availability problems (RPC down, unreadable source) are logged as gate-refusal, not as a mandate mismatch, so an infrastructure hiccup never reads as an attack in the immutable log.
+    const avail = /^(gate-error|ens-unreachable|policy-events-unreadable|missing-source|hedera-guard-unreadable)/.test(String(gate.reason));
+    const l = await logToHCS(ctx, { ...base, event: avail ? 'gate-refusal' : 'mandate-mismatch', class: avail ? 'availability' : 'tamper', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
@@ -31,7 +33,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
   // The guard only zeroes spentToday inside proposeAndExecute once the 24h window is over, so a stale stored value must be treated as 0 or the agent would never send the tx that resets it.
   let spent = BigInt(await guard.spentToday());
-  const windowExpired = Math.floor(Date.now() / 1000) > Number(await guard.lastReset()) + 86400;
+  const windowExpired = Number((await provider.getBlock('latest')).timestamp) > Number(await guard.lastReset()) + 86400; // chain time, like the guard
   if (windowExpired) spent = 0n;
   const decision = await decide(risk, policy, portfolio);
   // The LLM amount is clamped to the source leg like the rule fallback (a larger request would only revert).

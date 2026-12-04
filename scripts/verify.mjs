@@ -5,7 +5,10 @@ import { ethers } from 'ethers';
 import { ensGate } from '../agent/src/ens.mjs';
 import { readTopic, verifyChain } from '../agent/src/hcs.mjs';
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
-const g = await ensGate({ dep });
+let g;
+for (let attempt = 0; attempt < 2 && !g; attempt++) { try { g = await ensGate({ dep }); } catch (e) { g = null; if (attempt === 0) await new Promise((r) => setTimeout(r, 4000)); else { console.log('COULD NOT VERIFY (availability: the gate threw:', String(e.message).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); } }
+  if (g && !g.ok && /^(ens-unreachable|policy-events-unreadable|missing-source|gate-error)/.test(String(g.reason)) && attempt === 0) { await new Promise((r) => setTimeout(r, 4000)); g = null; } }
+if (!g.ok && /^(ens-unreachable|policy-events-unreadable|missing-source|gate-error)/.test(String(g.reason))) { console.log('COULD NOT VERIFY (availability:', g.reason + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); }
 console.log('ENS reign-agent.eth policyHash :', g.ens);
 console.log('Hedera guard policyHash        :', g.hederaGuard);
 console.log('Tachi guard policyHash         :', g.tachiGuard ?? '(Tachi unreachable, NOT checked)');

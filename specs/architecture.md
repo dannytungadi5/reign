@@ -46,7 +46,7 @@ Denial style is revert on both chains. Events roll back with a revert, so denial
 
 ## 6. HCS message format
 
-Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`, `insufficient-data-refusal`, `policy-drift`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. The chain cannot detect tampering with the last message (no successor yet), and the repo does not read Hedera's own running hash. Verification requires message 1 to be a genesis. HCS is evidence, not enforcement.
+Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON carrying `prevHash` (first field in the earliest messages, last in newer ones; verification does not depend on field order): `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `gate-refusal` (class `availability`: RPC or mirror unreadable), `stale-data-refusal`, `insufficient-data-refusal`, `policy-drift`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. The chain cannot detect tampering with the last message (no successor yet), and the repo does not read Hedera's own running hash. Verification requires message 1 to be a genesis. HCS is evidence, not enforcement.
 
 ## 7. Identity
 

@@ -100,7 +100,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 
 ## Prize mapping
 
-- **ENS, "Best Integration of AI Agents with ENSv2"**: `reign-agent.eth` is registered on Sepolia (ENSv2) with its own PermissionedResolver. The name is the agent's public identity and the source of its mandate: `agent-context` plus `reign.*` text records. The agent resolves its own record every cycle and refuses to act on a mismatch (not a cosmetic record). Live demo: the dashboard resolves ENS in your browser, and `npm run demo:mismatch` shows the refusal. No hard-coded policy values at runtime.
+- **ENS, "Best Integration of AI Agents with ENSv2"**: `reign-agent.eth` is registered on Sepolia (ENSv2) with its own PermissionedResolver. The name is the agent's public identity and publishes the mandate: `agent-context` plus `reign.*` text records (hash, guard addresses, HCS topic). The agent verifies the `reign.policyHash` record every cycle; `npm run verify` checks the other records. The agent resolves its own record every cycle and refuses to act on a mismatch (not a cosmetic record). Live demo: the dashboard resolves ENS in your browser, and `npm run demo:mismatch` shows the refusal. No hard-coded policy values at runtime.
 - **Hedera, "Smartest DeFi Agent"**: an AI agent decides and executes vault rebalances on Hedera testnet through the guard. Limits first: the vault is a mock and rebalancing moves accounting units (see Honest limits). Extras covered: live data (CoinGecko), guardrails (onchain spending limits, allowlist, risk threshold), decision audit trail on HCS (hash-chained, attested before execution). How decisions are made: see "How it works" and `agent/src/`.
 - **Tachi, "Best Agentic App on Bitcoin with Tachi"**: the "guarded agentic DeFi" idea. The same PolicyGuard runs on Tachi Signet, paid with Tachi VTXOs. One allowed and several rejected actions are onchain, including the agent key trying to bypass the guard.
 
@@ -124,7 +124,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - The cycle lock is per machine (a file with an owner token); two machines running cycles would not see each other.
 - `npm run judge` is the 60-second path (same as `npm run verify`). `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
 - ENS identity: `npm run verify` also reads `reign.guard.hedera`, `reign.guard.tachi`, `reign.hcsTopic` and `agent-context` from ENS and compares them with `deployments.json`. The agent itself only reads `reign.policyHash` in its gate.
-- Risk replay: `npm run verify` checks that each attested score equals the weighted sum of its logged components; the raw inputs are not stored, so the components themselves are not recomputed.
+- Risk arithmetic check: `npm run verify` checks that each attested score equals the weighted sum of its logged components; the raw inputs are not stored, so the components themselves are not recomputed.
 - A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event and the agent would refuse forever (`policy-events-missing`); the deployed guards were built with the real hash.
 - The `MockVault.sol` comment about real HBAR is inaccurate in tone: the HBAR is received and held, not used (see the first limit above and `specs/errata.md`).
 - The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
@@ -137,7 +137,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 
 ## Threat model in short
 
-- Compromised agent key: it can only propose inside the caps (per action and per 24h window, up to 2x at a window boundary) to the allowlisted vault. It cannot change policy or call the vault. Every action is attested to HCS before it is sent.
+- Compromised agent key: it can only propose inside the caps (per action and per 24h window, up to 2x at a window boundary) to the allowlisted vault. It cannot change policy or call the vault. An honest agent attests every action to HCS before sending it; a compromised key need not attest, and the caps are then the only limit.
 - Compromised admin key: it can change the policy and caps. The agent then sees a hash or limit mismatch and refuses, but an attacker who also controls the agent key is not stopped by the contract.
 - RPC quorum is for availability, not trust: public RPCs are assumed honest. Partial redundancy: ENS is read through two Sepolia RPCs (they must agree; one down = logged degraded mode, disagreement = refuse) and the Hedera guard hash through Hashio and the mirror node (same rule). The HCS topic and the Tachi daemon are single sources.
 

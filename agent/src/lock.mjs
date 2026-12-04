@@ -3,14 +3,16 @@
 // Scope: one machine. Run a single scheduler.
 import fs from 'fs';
 import { randomUUID } from 'crypto';
-export const LOCK = process.env.REIGN_LOCK || '/tmp/reign-cycle.lock';
+import os from 'os';
+import path from 'path';
+export const LOCK = process.env.REIGN_LOCK || path.join(os.tmpdir(), 'reign-cycle.lock');
 export function acquire() {
   const token = randomUUID() + ':' + process.pid;
   try {
     if (fs.existsSync(LOCK) && Date.now() - fs.statSync(LOCK).mtimeMs > 45 * 60 * 1000) fs.unlinkSync(LOCK);
     fs.writeFileSync(LOCK, token, { flag: 'wx' });
     return token;
-  } catch { return null; }
+  } catch (e) { if (e.code === 'EEXIST') return null; throw e; } // only EEXIST means busy; any other error is a real failure and must be loud
 }
 export function release(token) {
   try { if (token && fs.readFileSync(LOCK, 'utf8') === token) fs.unlinkSync(LOCK); } catch {}
