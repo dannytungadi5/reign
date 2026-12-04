@@ -17,6 +17,7 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 <section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
 <section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
 <section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><div id="caps">loading...</div></section>
+<section class="card" id="p5"><h2>5. Agent fleet (ENS subnames) and risk analyst</h2><div id="fleet">loading...</div></section>
 </main>
 <script type="module">
 // ethers is vendored (MIT, v6.17.0) so the page does not depend on a CDN; the CDN is only a fallback.
@@ -66,6 +67,7 @@ async function chain() {
   while (url) { const j = await (await fetch(url)).json(); msgs.push(...j.messages); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
   const raw = msgs.map((m) => Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0)));
   let ok = true; for (let i = 1; i < raw.length; i++) { if (JSON.parse(new TextDecoder().decode(raw[i])).prevHash !== await sha(raw[i - 1])) { ok = false; break; } }
+  window.__analystCount = raw.filter((r) => { try { return JSON.parse(new TextDecoder().decode(r)).event === 'analyst-attestation'; } catch { return false; } }).length;
   const ageH = (Date.now() / 1000 - Number(msgs[msgs.length - 1].consensus_timestamp.split('.')[0])) / 3600;
   $('chain').innerHTML = `<span>hash chain (recomputed in your browser, ${msgs.length} msgs)</span>${badge(ok, ok ? 'verified' : 'BROKEN')}` + `<span>last cycle message</span>${badge(ageH < 24, ageH < 1 ? 'under 1 hour ago' : ageH.toFixed(1) + ' hours ago' + (ageH < 24 ? '' : ' (agent idle: cycles are started by an external scheduler)'))}`;
   $('feed').innerHTML = raw.slice().reverse().map((r, i) => { const o = JSON.parse(new TextDecoder().decode(r));
@@ -90,5 +92,16 @@ async function caps() {
   const same = Object.keys(exp).every((k) => exp[k] === live[k]);
   $('caps').innerHTML = Object.keys(exp).map((k) => row(k, `<code>${live[k]}</code> ${badge(exp[k] === live[k], exp[k] === live[k] ? '= policy.json' : 'DIFFERS from policy.json')}`)).join('') + row('spentToday (stored; resets on the first action after the window ends)', `<code>${await g.spentToday()}</code>`) + row('lastReset (window start)', `<code>${new Date(Number(await g.lastReset()) * 1000).toISOString()}</code>`) + row('window ends', `<code>${new Date((Number(await g.lastReset()) + 86400) * 1000).toISOString()}</code> ${Date.now() / 1000 > Number(await g.lastReset()) + 86400 ? badge(true, 'expired: next action starts a new window, effective spent 0') : badge(true, 'open')}`) + row('paused', `<code>${await g.paused()}</code>`) + row('limits equal policy.json', badge(same, same ? 'yes' : 'NO'));
 }
-enf(); caps().catch((e) => $('caps').textContent = 'error: ' + e.message); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => $('chain').textContent = 'error: ' + e.message);
+async function fleet() {
+  const res = new ethers.Contract(dep.ensResolver, ['function text(bytes32,string) view returns (string)', 'function addr(bytes32) view returns (address)'], sp);
+  let h = '';
+  for (const n of ['executor', 'risk', 'tachi']) {
+    const node = ethers.namehash(n + '.reign-agent.eth');
+    const [a, st] = await Promise.all([res.addr(node), res.text(node, 'reign.status')]);
+    h += row(`<b>${n}.reign-agent.eth</b>`, `<code>${a.slice(0, 10)}...</code>`) + `<div class="row"><span>status (written by that key only)</span><span>${String(st).replace(/[<>&]/g, '')}</span></div>`;
+  }
+  const an = window.__analystCount ?? '?';
+  $('fleet').innerHTML = h + row('analyst attestations in the HCS log (signed by the risk key)', `<b>${an}</b>`) + row('recompute', '<code>npm run verify</code> checks each analyst signature against the address ENS lists for risk.reign-agent.eth');
+}
+enf(); caps().catch((e) => $('caps').textContent = 'error: ' + e.message); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().then(() => fleet()).catch((e) => { $('chain').textContent = 'error: ' + e.message; fleet().catch(() => {}); });
 </script></body></html>
