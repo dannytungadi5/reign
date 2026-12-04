@@ -81,7 +81,7 @@ The agent key itself tries to bypass the guard, on both chains: call the vault d
 
 ## MCP server
 
-Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onrender.com/mcp` (health: `/health`). Locally `npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status), `getDecisionLog` and `verifyChain`.
+Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onrender.com/mcp` (health: `/health`). Locally `npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status), `getDecisionLog`, `getVault` (balances) and `verifyChain`.
 
 ## Backtest
 
