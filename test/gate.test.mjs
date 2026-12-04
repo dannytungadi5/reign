@@ -55,5 +55,5 @@ test('chain must start with a genesis message and be non-empty', () => {
   assert.equal(verifyChain([]).ok, false);
   assert.equal(verifyChain([{ seq: 1, raw: Buffer.from('{"t":"attestation"}') }]).ok, false);
 });
-test('risk: fewer than 9 prices throws instead of NaN', () => assert.throws(() => computeRisk({ prices: [1, 2, 3, 4, 5, 6, 7], volumes: [1, 1, 1, 1, 1, 1, 1] }), /insufficient-data/));
+test('risk: fewer than 20 prices throws instead of NaN', () => assert.throws(() => computeRisk({ prices: [1, 2, 3, 4, 5, 6, 7], volumes: [1, 1, 1, 1, 1, 1, 1] }), /insufficient-data/));
 test('rule fallback: amount is clamped to the source leg balance', () => { const d = ruleDecision({ score: 10 }, { maxPerAction: 1000000 }, { A: '500', B: '9000000' }); assert.equal(d.toB, true); assert.equal(d.amount, 500); });

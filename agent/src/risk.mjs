@@ -4,10 +4,10 @@ const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const sd = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((x) => (x - m) ** 2))); };
 export function computeRisk(data) {
   const p = data.prices, v = data.volumes;
-  if (!Array.isArray(p) || p.length < 9 || !Array.isArray(v) || v.length < 3) throw new Error('insufficient-data: need at least 9 price points and 3 volume points');
+  if (!Array.isArray(p) || p.length < 20 || !Array.isArray(v) || v.length < 3) throw new Error('insufficient-data: need at least 20 price points and 3 volume points');
   const rets = p.slice(1).map((x, i) => Math.log(x / p[i]));
   const recent = rets.slice(-7), base = rets.slice(0, -7);
-  const volRecent = sd(recent), volBase = sd(base) || 1e-9;
+  const volRecent = sd(recent), volBase = Math.max(sd(base), 1e-6);
   const z = (volRecent - mean(base.map((_, i) => sd(base.slice(Math.max(0, i - 6), i + 1))))) / volBase;
   const vol = clamp(50 + 25 * (volRecent / volBase - 1) + 10 * z);
   const vLast = mean(v.slice(-3)), vAvg = mean(v);

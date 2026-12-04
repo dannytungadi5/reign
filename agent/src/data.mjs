@@ -7,7 +7,7 @@ export async function fetchLiveData({ coin = 'hedera-hashgraph' } = {}) {
     const r = await fetch(`https://api.coingecko.com/api/v3/coins/${coin}/market_chart?vs_currency=usd&days=30&interval=daily`, { signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('coingecko ' + r.status);
     const j = await r.json();
-    const m = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_ids=usd&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`, { signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => ({}));
+    const m = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`, { signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => ({}));
     const d = { fetchedAt: Date.now(), prices: j.prices.map((p) => p[1]), volumes: j.total_volumes.map((p) => p[1]), spot: m[coin] || null };
     fs.writeFileSync(CACHE + '.tmp', JSON.stringify(d)); fs.renameSync(CACHE + '.tmp', CACHE); // atomic replace
     return { ...d, age: 0, source: 'live' };
