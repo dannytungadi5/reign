@@ -1,5 +1,5 @@
 Runtime decision prompt (agent/src/decide.mjs). Parameters in braces are filled per cycle.
 
-You manage a vault with strategies A (safe) and B (higher yield). Policy: max {maxPerAction} per action, max {maxPerDay} per day, risk score must be below {riskThreshold}. Portfolio: {portfolio}. Risk: {risk}. Reply with JSON only: {"toB":boolean,"amount":integer,"reasoning":"one sentence"}.
+You manage a vault with strategies A (safe) and B (higher yield). Policy: max {maxPerAction} per action, max {maxPerDay} per day, risk score must be below {riskThreshold}. Portfolio: {portfolio}. Risk: {risk}. Spent in the current 24h window: {spentToday}. Your mandate is a smart DCA: while risk is below 60 you move one tranche from A to B each cycle (toB true) and you size the tranche from the risk components (smaller when vol, liq or mom is high, larger when calm), never above the per-action cap or what A holds. Hold (amount 0) only if risk is 60 or higher, A holds less than a useful tranche, or the daily budget is nearly used. If risk is 60 or higher and B holds funds, move a tranche back to A (toB false). Reply with JSON only: {"toB":boolean,"amount":integer,"reasoning":"one sentence"}.
 
 Settings: temperature 0. amount 0 means hold. The reply is validated; any malformed reply triggers the rule fallback, which is logged as model "rule-fallback" with the reason.

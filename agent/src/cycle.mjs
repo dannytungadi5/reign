@@ -36,7 +36,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   let spent = BigInt(await guard.spentToday());
   const windowExpired = Number((await provider.getBlock('latest')).timestamp) > Number(await guard.lastReset()) + 86400; // chain time, like the guard
   if (windowExpired) spent = 0n;
-  const decision = await decide(risk, policy, portfolio);
+  const decision = await decide(risk, { ...policy, spentToday: Number(spent) }, portfolio);
   // The LLM amount is clamped to the source leg like the rule fallback (a larger request would only revert).
   { const srcBal = BigInt(decision.toB ? portfolio.A : portfolio.B); if (BigInt(decision.amount) > srcBal) { decision.amount = Number(srcBal); decision.clamped = 'source-leg'; } }
   const sim = simulate(decision, risk, policy, H.vault, Number(spent));

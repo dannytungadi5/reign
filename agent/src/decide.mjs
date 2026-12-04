@@ -8,7 +8,7 @@ export function ruleDecision(risk, policy, portfolio) {
   return { toB, amount, reasoning: `rule: risk ${risk.score} ${toB ? '<' : '>='} 45 so move to strategy ${toB ? 'B' : 'A'}; size scales with (1 - risk/100)`, model: 'rule-fallback', modelRequested: null };
 }
 export async function decide(risk, policy, portfolio) {
-  const prompt = `You manage a vault with strategies A (safe) and B (higher yield). Policy: max ${policy.maxPerAction} per action, max ${policy.maxPerDay} per day, risk score must be below ${policy.riskThreshold}. Portfolio: ${JSON.stringify(portfolio)}. Risk: ${JSON.stringify(risk)}. Reply with JSON only: {"toB":boolean,"amount":integer,"reasoning":"one sentence"}.`;
+  const prompt = `You manage a vault with strategies A (safe) and B (higher yield). Policy: max ${policy.maxPerAction} per action, max ${policy.maxPerDay} per day, risk score must be below ${policy.riskThreshold}. Portfolio: ${JSON.stringify(portfolio)}. Risk: ${JSON.stringify(risk)}. Spent in the current 24h window: ${policy.spentToday ?? 0}. Your mandate is a smart DCA: while risk is below 60 you move one tranche from A to B each cycle (toB true) and you size the tranche from the risk components (smaller when vol, liq or mom is high, larger when calm), never above the per-action cap or what A holds. Hold (amount 0) only if risk is 60 or higher, A holds less than a useful tranche, or the daily budget is nearly used. If risk is 60 or higher and B holds funds, move a tranche back to A (toB false). Reply with JSON only: {"toB":boolean,"amount":integer,"reasoning":"one sentence"}.`;
   try {
     let r;
     for (let a = 0; a < 2; a++) {
