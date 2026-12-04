@@ -2,7 +2,8 @@
 import { createPublicClient, createWalletClient, http, parseAbi, namehash, decodeAbiParameters, recoverTypedDataAddress, getAddress, toHex, bytesToHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
-const RESOLVER = '0xC069a3f2eC6e910DC658d68D0Af669847318e241';
+import fs from 'fs';
+const RESOLVER = JSON.parse(fs.readFileSync(new URL('../../deployments.json', import.meta.url), 'utf8')).ensResolver || '0xC069a3f2eC6e910DC658d68D0Af669847318e241'; // one source of truth: deployments.json
 const RPCS = process.env.SEPOLIA_RPC ? process.env.SEPOLIA_RPC.split(',') : ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.gateway.tenderly.co'];
 const abi = parseAbi(['function text(bytes32,string) view returns (string)', 'function addr(bytes32) view returns (address)', 'function data(bytes32,string) view returns (bytes)', 'function setText(bytes32,string,string)']);
 export const ROOT = 'reign-agent.eth';
@@ -61,4 +62,11 @@ export async function mandateWriteBlocked(privateKey) {
   const acct = privateKeyToAccount(privateKey);
   const pub = createPublicClient({ chain: sepolia, transport: http(RPCS[0]) });
   try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(ROOT), 'reign.policyHash', '0x' + '00'.repeat(32)], account: acct }); return false; } catch { return true; }
+}
+
+// Proof that EAC is per name: the executor key must NOT be able to write another fleet name's status (here the risk analyst's).
+export async function crossNameWriteBlocked(privateKey) {
+  const acct = privateKeyToAccount(privateKey);
+  const pub = createPublicClient({ chain: sepolia, transport: http(RPCS[0]) });
+  try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(`risk.${ROOT}`), 'reign.status', 'x'], account: acct }); return false; } catch { return true; }
 }

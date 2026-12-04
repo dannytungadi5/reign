@@ -39,7 +39,7 @@ See `deployments.json`. Summary:
 | Agent account | `0.0.11716925` | same EVM address `0xC3505824726780130BF103809507a128863a768c` |
 | Audit log | HCS topic `0.0.11716928` (submit key = agent key) | |
 
-**One key, three networks.** The agent key is secp256k1. Hedera uses it as an ECDSA key; Tachi signs with a Schnorr (x-only) signature from the same key, and its EVM address equals the standard Ethereum address (x-only key with even Y). So one identity works on Ethereum/ENS, Hedera and Tachi, with a different signature scheme on Tachi.
+**One key, three networks.** The agent key is secp256k1. Hedera uses it as an ECDSA key; Tachi signs with a Schnorr (x-only) signature from the same key, and its EVM address equals the standard Ethereum address (x-only key with even Y; true for this key, not a property of every secp256k1 key: with an odd-Y public key the Tachi address would be that of the negated key). So one identity works on Ethereum/ENS, Hedera and Tachi, with a different signature scheme on Tachi.
 
 **Identical enforcement.** ("Byte-identical" means the deployed runtime bytecode, not the constructor input.) The same compiled artifact (solc 0.8.30, cancun, optimizer 200) is deployed on both chains. The guard has no immutables, so the runtime bytecode is byte-identical: `npm run verify:bytecode` (addresses from `deployments.json`) compares Tachi `getEvmCode` with Hedera `eth_getCode` (guard 2158 bytes, keccak `0x513a7829...b6f9`).
 
@@ -124,6 +124,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - The agent's HCS topic uses the agent key as submit key, so HCS is evidence independent of the admin, not of the agent. ENS and the guards are the sources the agent cannot rewrite.
 - Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time per machine is enforced with an owner-checked lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
 - The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change.
+- Three risk numbers, one mandate: 70 is the enforced circuit breaker (in the hashed policy and onchain). The model prompt holds above 60 and the rule fallback flips direction at 45; those are off-chain strategy bands, not part of the mandate.
 - `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
 - The allowlist cannot be enumerated: the guard only answers `allowedTargets(address)` for a specific address, and `setTarget` emits no event. `npm run verify` checks the known vaults only; an extra allowlisted target would not be seen.
 - Replay: the guard accepts any `bytes32` decisionHash and does not block reuse. `npm run verify` prints a warning when one attestation backs several executed txs (the two live forced sends share one).

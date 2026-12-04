@@ -41,7 +41,7 @@ async function tachiUint(dep, sig) {
 export function limitDiffs(onchain, expected) {
   return ['maxPerAction', 'maxPerDay', 'riskThreshold'].filter((k) => onchain?.[k] === undefined || BigInt(onchain[k]) !== BigInt(expected[k]));
 }
-export async function ensGate({ dep, tachiRpcGuardHash }) {
+export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
   const res = { ens: null, hederaGuard: null, tachiGuard: null, hcsGenesis: null, local: null, stale: false };
   try {
     const readEns = async (c) => {
@@ -84,8 +84,11 @@ export async function ensGate({ dep, tachiRpcGuardHash }) {
   res.vaultAllowed = await new ethers.Contract(dep.hederaTestnet.guard, ['function allowedTargets(address) view returns (bool)'], hp).allowedTargets(dep.hederaTestnet.vault);
   res.hederaLimits = { maxPerAction: await hg.maxPerAction(), maxPerDay: await hg.maxPerDay(), riskThreshold: await hg.riskThreshold() };
   const bad = limitDiffs(res.hederaLimits, lp.limits).map((k) => 'hedera:' + k);
-  if (res.tachiGuard && !tachiRpcGuardHash) {
-    try { res.tachiLimits = { maxPerAction: await tachiUint(dep, 'maxPerAction()'), maxPerDay: await tachiUint(dep, 'maxPerDay()'), riskThreshold: await tachiUint(dep, 'riskThreshold()') }; bad.push(...limitDiffs(res.tachiLimits, lp.limits).map((k) => 'tachi:' + k)); } catch { res.degraded = [res.degraded, 'tachi-limits-unreadable'].filter(Boolean).join(','); }
+  // Tachi limits are always read when the Tachi guard hash was read. A caller that injects the hash source must also inject the limit reader, otherwise the result is marked degraded (never silently skipped).
+  if (res.tachiGuard && tachiRpcGuardHash && !tachiReadUint) res.degraded = [res.degraded, 'tachi-limits-unchecked'].filter(Boolean).join(',');
+  if (res.tachiGuard && (!tachiRpcGuardHash || tachiReadUint)) {
+    const rdU = tachiReadUint || ((sig) => tachiUint(dep, sig));
+    try { res.tachiLimits = { maxPerAction: await rdU('maxPerAction()'), maxPerDay: await rdU('maxPerDay()'), riskThreshold: await rdU('riskThreshold()') }; bad.push(...limitDiffs(res.tachiLimits, lp.limits).map((k) => 'tachi:' + k)); } catch { res.degraded = [res.degraded, 'tachi-limits-unreadable'].filter(Boolean).join(','); }
   }
   if (!res.vaultAllowed) bad.push('hedera:vault-not-allowlisted');
   if (bad.length) return { ok: false, reason: 'limits-mismatch', limitDiffs: bad, ...res };

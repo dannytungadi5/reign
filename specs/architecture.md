@@ -41,7 +41,7 @@ Denial style is revert on both chains. Events roll back with a revert, so denial
 4. **Decision.** An LLM (temperature 0) returns `{toB, amount, reasoning}`; amount 0 means hold. On any failure a deterministic rule runs and is logged as `rule-fallback` with the reason.
 5. **Simulate** against the policy. Advisory: it checks risk, per-action cap and daily cap only, not the allowlist or the paused flag. The guard is the enforcer.
 6. **Attest.** Log `decisionHash = sha256(JSON{target, toB, amount, risk, reasoningHash})` and the risk score to HCS before sending the transaction (the `target` field was added after the first live cycles, so older attestations omit it). The reasoning text is not stored, only its hash. The guard accepts any `bytes32` as decisionHash; the link is checked by comparing the HCS attestation with the `ActionAllowed` event, not by the contract.
-7. **Re-check, then execute.** Just before sending, the gate is re-run and `paused` is re-read; any drift aborts with a `policy-drift` HCS log. Then `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
+7. **Re-check, then execute.** Just before sending, the gate is re-run and `paused` is re-read; any drift aborts with a `policy-drift` HCS log. On the Tachi leg (`scripts/tachi-cycle.mjs`) the shared gate is re-run, and the Tachi guard's own `paused()` and `allowedTargets(vault)` are re-read before signing. Then `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
 8. **Log** the result (`allow` or `deny`, rule, status, txHash).
 
 ## 6. HCS message format

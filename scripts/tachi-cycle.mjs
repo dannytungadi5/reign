@@ -4,7 +4,7 @@
 // allow = a move inside the caps (expected to be executed). deny = amount above maxPerAction (expected to revert). Both are attested first.
 import { TachiClient, buildCallTx, signEVMTx, evmTxHash, maxGasFeeSats, evmAddressFromPubKey } from '@tachibtc/tachi-sdk-ts';
 import { schnorr } from '@noble/curves/secp256k1';
-import { encodeFunctionData, parseAbi } from 'viem';
+import { encodeFunctionData, parseAbi, keccak256, toHex } from 'viem';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import { ensGate } from '../agent/src/ens.mjs';
@@ -48,9 +48,17 @@ try {
   const data = encodeFunctionData({ abi: parseAbi(['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)']), functionName: 'proposeAndExecute', args: [target, BigInt(amount), toB, BigInt(risk.score), decisionHash] }).slice(2);
   let gasLimit = 200000n;
   if (sim.result === 'allow') { const est = await client.evmCall({ from: me, to: T.guard, data }); gasLimit = BigInt(Math.ceil(Number(est.gas_used) * 1.3)); }
+  // Re-check the Tachi guard's own state right before signing (the shared gate does not cover pause or the Tachi allowlist).
+  const view = async (sig, arg) => BigInt((await client.evmCall({ from: me, to: T.guard, data: (sig + (arg || '')) })).return_data);
+  const selOf = (sig) => keccak256(toHex(sig)).slice(2, 10);
+  const pausedNow = (await view(selOf('paused()'))) !== 0n;
+  const allowedNow = (await view(selOf('allowedTargets(address)'), T.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== 0n;
+  if (pausedNow || !allowedNow) { console.log('policy-drift on the Tachi guard before sending:', pausedNow ? 'paused' : 'vault not allowlisted'); try { await logToHCS(ctx, { ...base, event: 'policy-drift', class: 'refused', gate: { reason: pausedNow ? 'tachi-paused' : 'tachi-vault-not-allowlisted' } }); } catch {} process.exit(1); }
+  if (BigInt(vtx.amount) <= 1n) throw new Error('vtxo too small');
   const nonce = BigInt(await client.getEvmNonce(pubKey));
   const common = { inputs: [vtx.id], pubKey, nonce, gasLimit, gasPrice: 1n, to: T.guard, data };
   const fee = BigInt(maxGasFeeSats(buildCallTx({ ...common, outputs: [{ owner: pubKey, amount: 1n }] })));
+  if (BigInt(vtx.amount) <= fee + 1n) throw new Error('largest VTXO too small for the fee');
   const tx = buildCallTx({ ...common, outputs: [{ owner: pubKey, amount: BigInt(vtx.amount) - fee - 1n }] });
   const signed = await signEVMTx(tx, (h) => schnorr.sign(h, priv));
   await client.sendEvmTx(signed);
