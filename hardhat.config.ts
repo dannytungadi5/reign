@@ -9,13 +9,13 @@ const config: HardhatUserConfig = {
   solidity: {
     version: "0.8.30",
     settings: {
-      evmVersion: "cancun", // Tachi requirement; Hedera Cancun support
+      evmVersion: "cancun", // Tachi requirement (Hedera accepted the cancun bytecode: deploy + execute worked)
       optimizer: { enabled: true, runs: 200 },
     },
   },
   networks: {
     // NO Tachi network config: the Tachi RPC is a custom daemon (VTXO in/out,
-    // Schnorr x-only keys, getEvmNonce). Tachi deploys via scripts/deploy-tachi.ts
+    // Schnorr x-only keys, getEvmNonce). Tachi deploys via scripts/deploy-tachi.mjs
     // using @tachibtc/tachi-sdk-ts ONLY.
     hederaTestnet: {
       url: process.env.HEDERA_RPC ?? "https://testnet.hashio.io/api",

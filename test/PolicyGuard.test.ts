@@ -61,7 +61,7 @@ describe("PolicyGuard + MockVault (v4.4 spec)", function () {
       .to.be.revertedWith("deny:limit");
   });
 
-  it("daily cap: rolling 24h window accumulates and denies", async function () {
+  it("daily cap: 24h window accumulates and denies", async function () {
     const { agent, guard, vault } = await deployFixture();
     const t = await vault.getAddress();
     await guard.connect(agent).proposeAndExecute(t, MAX_PER_ACTION, true, 10n, DECISION_HASH);
@@ -99,5 +99,42 @@ describe("PolicyGuard + MockVault (v4.4 spec)", function () {
     expect(await vault.totalValue()).to.equal(10_000_000n);
     await admin.sendTransaction({ to: await vault.getAddress(), value: ethers.parseEther("0.01") });
     expect(await ethers.provider.getBalance(await vault.getAddress())).to.equal(ethers.parseEther("0.01"));
+  });
+
+  it("admin happy path: setTarget, setPaused (blocks proposals), setPolicy updates hash and limits", async function () {
+    const { admin, agent, guard, vault, decoy } = await deployFixture();
+    await guard.connect(admin).setTarget(await decoy.getAddress(), true);
+    expect(await guard.allowedTargets(await decoy.getAddress())).to.equal(true);
+    await guard.connect(admin).setPaused(true);
+    await expect(guard.connect(agent).proposeAndExecute(await vault.getAddress(), 1n, true, 10n, DECISION_HASH)).to.be.revertedWith("paused");
+    await guard.connect(admin).setPaused(false);
+    const newHash = ethers.keccak256(ethers.toUtf8Bytes("v2"));
+    await expect(guard.connect(admin).setPolicy(newHash, 5n, 6n, 50n)).to.emit(guard, "PolicyChanged").withArgs(POLICY_HASH, newHash);
+    expect(await guard.policyHash()).to.equal(newHash);
+    expect(await guard.maxPerAction()).to.equal(5n);
+    expect(await guard.maxPerDay()).to.equal(6n);
+    expect(await guard.riskThreshold()).to.equal(50n);
+  });
+
+  it("daily window: fixed 24h window anchored at lastReset; spent amount resets only after 24h", async function () {
+    const { agent, guard, vault } = await deployFixture();
+    const v = await vault.getAddress();
+    await guard.connect(agent).proposeAndExecute(v, 1_000_000n, true, 10n, DECISION_HASH);
+    await guard.connect(agent).proposeAndExecute(v, 1_000_000n, true, 10n, DECISION_HASH);
+    await guard.connect(agent).proposeAndExecute(v, 500_000n, true, 10n, DECISION_HASH); // 2.5M used
+    await expect(guard.connect(agent).proposeAndExecute(v, 1n, true, 10n, DECISION_HASH)).to.be.revertedWith("deny:daily");
+    await ethers.provider.send("evm_increaseTime", [24 * 3600 + 5]);
+    await ethers.provider.send("evm_mine", []);
+    await guard.connect(agent).proposeAndExecute(v, 1_000_000n, true, 10n, DECISION_HASH); // window reset
+    expect(await guard.spentToday()).to.equal(1_000_000n);
+  });
+
+  it("setPolicy does not reset spentToday (documented): lowering maxPerDay below spentToday blocks until the window resets", async function () {
+    const { admin, agent, guard, vault } = await deployFixture();
+    const v = await vault.getAddress();
+    await guard.connect(agent).proposeAndExecute(v, 400_000n, true, 10n, DECISION_HASH);
+    await guard.connect(admin).setPolicy(POLICY_HASH, MAX_PER_ACTION, 100_000n, THRESHOLD);
+    expect(await guard.spentToday()).to.equal(400_000n);
+    await expect(guard.connect(agent).proposeAndExecute(v, 1n, true, 10n, DECISION_HASH)).to.be.revertedWith("deny:daily");
   });
 });

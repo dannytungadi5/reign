@@ -33,3 +33,25 @@ test('risk score is deterministic and within 0-100', () => {
   const a = computeRisk({ prices, volumes }), b = computeRisk({ prices, volumes });
   assert.deepEqual(a, b); assert.ok(a.score >= 0 && a.score <= 100);
 });
+import fs from 'fs';
+import { ethers } from 'ethers';
+import { limitDiffs, localPolicy } from '../agent/src/ens.mjs';
+test('local policy.json hash differs from the deployed hash -> mismatch (fifth source)', () => {
+  const r = compareSources({ ens: H, hederaGuard: H, tachiGuard: H, hcsGenesis: H, local: '0x' + '00'.repeat(32) });
+  assert.equal(r.ok, false); assert.equal(r.reason, 'mandate-mismatch');
+});
+test('local policy.json hash equals the hash recorded in deployments.json (file vs deployment)', () => {
+  const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url)));
+  const bytes = fs.readFileSync(new URL('../specs/policy.json', import.meta.url));
+  assert.equal(ethers.keccak256(bytes).toLowerCase(), dep.policyHash.toLowerCase());
+  assert.equal(localPolicy().hash, dep.policyHash.toLowerCase());
+});
+test('guard limits changed with the same hash are detected', () => {
+  const exp = { maxPerAction: 10n, maxPerDay: 20n, riskThreshold: 70n };
+  assert.deepEqual(limitDiffs({ maxPerAction: 10n, maxPerDay: 20n, riskThreshold: 70n }, exp), []);
+  assert.deepEqual(limitDiffs({ maxPerAction: 11n, maxPerDay: 20n, riskThreshold: 99n }, exp), ['maxPerAction', 'riskThreshold']);
+});
+test('chain must start with a genesis message and be non-empty', () => {
+  assert.equal(verifyChain([]).ok, false);
+  assert.equal(verifyChain([{ seq: 1, raw: Buffer.from('{"t":"attestation"}') }]).ok, false);
+});

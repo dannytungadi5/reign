@@ -5,7 +5,54 @@
     "vault": "0xf2f855e15476302a340dff5e0ced291ddee30f94",
     "guard": "0x562531cc84fb85104234893ecc5627cbfa5d92ad",
     "guardCodeHash": "0x513a7829c940390343a89ad0cd53fc81141895a1d2d8808e32e2d8354471b6f9",
-    "vaultCodeHash": "0x99bb59bb4d4ef7b18ab5c6dbb268d93335ed8cacecca6430bf6c9817d0a430bf"
+    "vaultCodeHash": "0x99bb59bb4d4ef7b18ab5c6dbb268d93335ed8cacecca6430bf6c9817d0a430bf",
+    "deployTxs": {
+      "VAULT-DEPLOY": {
+        "hash": "0x40b96aa3e0bc0441b071d0b0c78b67de1c155b6c31fe7881e20c406e86ae25fc",
+        "status": 1
+      },
+      "GUARD-DEPLOY": {
+        "hash": "0xb60312a15fd01bf29405ddb14e4f59dd634f2d1bf6a6e607b051b773aa440017",
+        "status": 1
+      },
+      "VAULT-SETGUARD": {
+        "hash": "0x82bf5b58d90f79cd235ead8fdcb4a7368d84b33512698fcd0a040e973e7e71ff",
+        "status": 1
+      }
+    },
+    "demoTxs": {
+      "ALLOW-1": {
+        "hash": "0x7e7a60445797eb6480061602a3d1cf2cf861216a5fbbe9a211985ab618c7ec56",
+        "status": 1
+      },
+      "DENY-TARGET": {
+        "hash": "0xefb3514b9a1224e9e3d0577e3a5611ab99615f7782c29d4ec52ea9edb58b5933",
+        "status": 0
+      },
+      "DENY-LIMIT": {
+        "hash": "0xcbb9cd21bf492ea615c4124e5bafcc845fa344414b7146e250eae277917bbbb3",
+        "status": 0
+      },
+      "DENY-RISK": {
+        "hash": "0x6fa79bfdf015a7d8b8f957cbb61d743261e299800a3bdc14af97958809f3d60e",
+        "status": 0
+      },
+      "ALLOW-2": {
+        "hash": "0x9f94fe0c3fc59db418fc3ddf9b271f477f3e58afb36825f54edf373cf4ae789e",
+        "status": 1
+      }
+    },
+    "attackTxs": {
+      "ATTACK-DIRECT-VAULT": {
+        "hash": "0x706201e45abcaad78e6f3f44a9c96f182be6063b8e729494b6b3582836862c54",
+        "status": 0
+      },
+      "ATTACK-SETTARGET": {
+        "hash": "0x6c05624db77c7dfa72cd1cd769cf4899d6325f40b8e7b0d463e42e753ee48eeb",
+        "status": 0
+      }
+    },
+    "txNote": "Look up any hash: https://rpc-signet.tachibtc.com/tachi_evmReceipt?hash=<hash without 0x>. Earlier superseded deployment (test policy hash) is not listed."
   },
   "hederaTestnet": {
     "account": "0.0.11716925",

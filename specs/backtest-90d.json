@@ -1,5 +1,5 @@
 {
-  "period": "90d daily",
+  "period": "89 daily steps (90 price points)",
   "start": "2026-09-06",
   "end": "2026-12-03",
   "reignFinal": 9.751,

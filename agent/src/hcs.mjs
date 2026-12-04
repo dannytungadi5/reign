@@ -10,6 +10,8 @@ export async function readTopic(topic) {
 }
 // Verify chain from raw bytes. Message 1 is the genesis (no prevHash); every later message must carry sha256(previous raw bytes).
 export function verifyChain(msgs) {
+  if (!msgs.length) return { ok: false, brokenAt: 0, length: 0 };
+  if (JSON.parse(msgs[0].raw.toString()).t !== 'genesis') return { ok: false, brokenAt: msgs[0].seq, length: msgs.length };
   for (let i = 1; i < msgs.length; i++) {
     const o = JSON.parse(msgs[i].raw.toString());
     if (o.prevHash !== sha(msgs[i - 1].raw)) return { ok: false, brokenAt: msgs[i].seq, length: msgs.length };
@@ -21,13 +23,16 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
   const run = async () => {
     let prev = null;
     for (let i = 0; i < 5 && !prev; i++) { const m = await readTopic(topic); if (m.length) prev = m[m.length - 1]; else await new Promise((r) => setTimeout(r, 2000)); }
+    if (!prev) throw new Error('HCS topic has no messages (no genesis); refusing to write');
     const msg = JSON.stringify({ prevHash: sha(prev.raw), ...body });
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
     const client = Client.forTestnet().setOperator(accountId, key);
     const tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(msg).execute(client);
     const rc = await tx.getReceipt(client); client.close();
     // wait for mirror visibility so the next write reads the right prev
-    for (let i = 0; i < 8; i++) { const m = await readTopic(topic); if (m.length >= Number(rc.topicSequenceNumber)) break; await new Promise((r) => setTimeout(r, 1500)); }
+    let seen = false;
+    for (let i = 0; i < 20 && !seen; i++) { const m = await readTopic(topic); if (m.length >= Number(rc.topicSequenceNumber)) seen = true; else await new Promise((r) => setTimeout(r, 1500)); }
+    if (!seen) throw new Error('mirror node has not shown HCS message ' + rc.topicSequenceNumber + ' after 30s; stopping so the next write cannot break prevHash');
     return { seq: Number(rc.topicSequenceNumber), tx: tx.transactionId.toString() };
   };
   const p = lock.then(run); lock = p.catch(() => {}); return p;

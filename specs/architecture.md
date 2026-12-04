@@ -23,7 +23,7 @@ An autonomous agent manages a vault. It may act only inside a public mandate. Th
 State: `admin`, `agent`, `policyHash`, `maxPerAction`, `maxPerDay`, `riskThreshold`, `allowedTargets`, `spentToday`, `lastReset`, `paused`, `actionCounter`. No immutables, so runtime bytecode does not depend on constructor arguments and is identical on both chains.
 
 `proposeAndExecute(target, amount, toB, riskScore, decisionHash)`, callable only by `agent`. It reverts with, in order:
-`paused`, `deny:target` (target not allowlisted), `deny:risk` (riskScore >= riskThreshold), `deny:limit` (amount > maxPerAction), `deny:daily` (spentToday + amount > maxPerDay, rolling 24h window). On success the guard builds the vault calldata itself, so there is nothing for the agent to mismatch.
+`paused`, `deny:target` (target not allowlisted), `deny:risk` (riskScore >= riskThreshold), `deny:limit` (amount > maxPerAction), `deny:daily` (spentToday + amount > maxPerDay). The window is a fixed 24h window: `lastReset` moves to the current time only when an action arrives after `lastReset + 1 day`, so up to 2x `maxPerDay` can be spent across a boundary. `setPolicy` does not reset `spentToday`; lowering `maxPerDay` below it blocks the agent until the window resets. On success the guard builds the vault calldata itself, so there is nothing for the agent to mismatch.
 
 Admin-only: `setTarget`, `setPolicy` (emits `PolicyChanged(old, new)`), `setPaused`. The agent key cannot call any of these and cannot call the vault directly.
 
@@ -35,18 +35,18 @@ Denial style is revert on both chains. Events roll back with a revert, so denial
 
 ## 5. Agent cycle
 
-1. **ENS gate.** Resolve the resolver from the ENSv2 registry, read `reign.policyHash`. Compare with the Hedera guard, the Tachi guard (via the Tachi daemon) and the HCS genesis. Any mismatch: refuse and log `mandate-mismatch` to HCS. ENS RPC failure: 3 retries, then last-known-good with a `stale` flag. Tachi unreachable: degraded Hedera-only mode.
+1. **ENS gate.** Resolve the resolver from the ENSv2 registry, read `reign.policyHash`. Compare with the Hedera guard, the Tachi guard (via the Tachi daemon), the HCS genesis and `keccak256(specs/policy.json)`, then compare each guard's `maxPerAction`, `maxPerDay` and `riskThreshold` with `policy.json` (a `setPolicy` with the same hash but new caps is caught here). Any mismatch: refuse and log `mandate-mismatch` to HCS. ENS RPC failure: 3 retries, then last-known-good with a `stale` flag. Tachi unreachable: degraded Hedera-only mode.
 2. **Data.** CoinGecko public REST, 30 days daily, cached on disk. Data older than 30 minutes: refuse and log.
 3. **Risk (0 to 100).** `0.40 * vol + 0.30 * liq + 0.30 * mom`. vol: recent 7d volatility vs the prior window. liq: 3-day volume vs 30-day average (thin volume = riskier). mom: 7-day return (sharp drawdown = riskier). Deterministic; see `agent/src/risk.mjs`.
 4. **Decision.** An LLM (temperature 0) returns `{toB, amount, reasoning}`; amount 0 means hold. On any failure a deterministic rule runs and is logged as `rule-fallback` with the reason.
-5. **Simulate** against the policy.
-6. **Attest.** Log `decisionHash = sha256(toB, amount, risk, sha256(reasoning))` and the risk score to HCS before sending the transaction. The reasoning text is not stored, only its hash.
+5. **Simulate** against the policy. Advisory: it checks risk, per-action cap and daily cap only, not the allowlist or the paused flag. The guard is the enforcer.
+6. **Attest.** Log `decisionHash = sha256(JSON{target, toB, amount, risk, reasoningHash})` and the risk score to HCS before sending the transaction (the `target` field was added after the first live cycles, so older attestations omit it). The reasoning text is not stored, only its hash. The guard accepts any `bytes32` as decisionHash; the link is checked by comparing the HCS attestation with the `ActionAllowed` event, not by the contract.
 7. **Execute** `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
 8. **Log** the result (`allow` or `deny`, rule, status, txHash).
 
 ## 6. HCS message format
 
-Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. Hedera's own running hash per topic complements this app-level chain. HCS is evidence, not enforcement.
+Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. The chain cannot detect tampering with the last message (no successor yet), and the repo does not read Hedera's own running hash. Verification requires message 1 to be a genesis. HCS is evidence, not enforcement.
 
 ## 7. Identity
 

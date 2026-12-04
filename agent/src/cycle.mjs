@@ -14,7 +14,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: tag };
   const gate = await ensGate({ dep });
   if (!gate.ok) {
-    const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, hcsGenesis: gate.hcsGenesis } });
+    const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   const data = await fetchLiveData();
@@ -29,9 +29,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const decision = await decide(risk, policy, portfolio);
   const sim = simulate(decision, risk, policy, H.vault, Number(spent));
   const reasoningHash = sha(decision.reasoning);
-  const decisionHash = sha(JSON.stringify({ toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
+  const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale } });
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     try {

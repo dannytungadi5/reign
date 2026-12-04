@@ -2,7 +2,7 @@
 
 **The mandate reigns. The agent is reined in.**
 
-Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four before every action:
+Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, before every action:
 
 1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
 2. the **PolicyGuard** contract on **Hedera testnet**
@@ -11,14 +11,14 @@ Reign is an autonomous vault agent that can only act inside a public mandate. Th
 
 "Reign" has two meanings: to rule under a mandate, and to rein in the agent. Same word, same thesis.
 
-## Verify it in 60 seconds
+## Verify it (about 60 seconds once installed)
 
 ```bash
 git clone https://github.com/dannytungadi5/reign && cd reign && npm i
 npm run verify
 ```
 
-This resolves `reign-agent.eth`, reads the policy hash, compares it with both guards and the HCS genesis, and recomputes the HCS hash chain from raw mirror-node bytes. Expected: `MANDATE MATCH` and `HCS hash chain VERIFIED`.
+This resolves `reign-agent.eth`, reads the policy hash, compares it with both guards, the HCS genesis and `keccak256(specs/policy.json)`, checks that both guards' onchain limits equal the limits in `policy.json`, and recomputes the HCS hash chain from raw mirror-node bytes. It prints whether the ENS cache was stale or Tachi was unreachable (degraded). Expected: `MANDATE MATCH` and `HCS hash chain VERIFIED`. `npm i` itself takes longer than the verify step.
 
 Live dashboard (recomputes the chain in your browser): https://dannytungadi5.github.io/reign/dashboard/
 
@@ -64,12 +64,16 @@ every cycle:
 
 ## Evidence of enforcement
 
-Hedera testnet (all in `deployments.json`, `hederaTestnet.demoTxs`): ALLOW-1 and ALLOW-2 succeed, DENY-TARGET, DENY-LIMIT and DENY-RISK revert onchain. The same five attempts were run on Tachi Signet.
+These are scripted demo scenes (`npm run demo:hedera`, `npm run demo:tachi`) sent with a manual gas limit so the reverts land onchain. In normal agent cycles the off-chain `simulate()` step stops a risk or limit breach before it is sent (advisory only; the guard is the enforcer).
+
+Hedera testnet (`deployments.json`, `hederaTestnet.demoTxs`): ALLOW-1 and ALLOW-2 succeed, DENY-TARGET, DENY-LIMIT and DENY-RISK revert onchain.
+
+Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs`): the same five attempts, plus the vault and guard deployments and two attack scenes. Every hash can be checked at `https://rpc-signet.tachibtc.com/tachi_evmReceipt?hash=<hash without 0x>` (status 1 allowed, 0 reverted). The dashboard lists them.
 
 ## Tests
 
-- `npm test`: 11 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window, pause, admin-only setters, guard-only vault).
-- `npm run test:agent`: 9 tests (ENS mandate-mismatch refusal logic, degraded Tachi mode, HCS hash chain tamper detection, risk score, policy simulation).
+- `npm test`: 14 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
+- `npm run test:agent`: 13 tests (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 
 ## Attack scenes
 
@@ -81,7 +85,7 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 
 ## Backtest
 
-`npm run backtest` replays the deterministic rule policy over 90 days of HBAR/USD daily data. Output in `specs/backtest-90d.json`. It does not cover LLM sizing (not deterministic). It is a sanity check, not financial advice.
+`npm run backtest` replays the deterministic rule policy over 89 daily steps (90 daily price points) of HBAR/USD data, in-sample, with a fixed 4% APY for the safe side and no fees or slippage. The daily cap is never reached in the replay. Output in `specs/backtest-90d.json`. It does not cover LLM sizing (not deterministic). It is a sanity check, not financial advice.
 
 ## Prize mapping
 
@@ -91,9 +95,19 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 
 ## Honest limits
 
-- Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue. Real testnet HBAR was deposited into the Hedera vault (tx `0x5046d15b...ce3c4`, `npm run deposit:hbar`); the strategy balances are accounting units and rebalancing moves those units, not the HBAR.
+- Testnets only. The vault is a mock with two strategy balances, not a live DeFi venue. Real testnet HBAR was deposited into the Hedera vault (tx `0x5046d15b...ce3c4`, `npm run deposit:hbar`); the strategy balances are accounting units and rebalancing moves those units, not the HBAR. The vault has no withdraw function, so that 1 HBAR is held, not deployed. Comments in `MockVault.sol` that mention real money movement describe this deposit only.
+- The daily cap is a fixed 24h window anchored at the first action after the previous window expires, not a sliding window. Spending can reach 2x `maxPerDay` across a window boundary. `specs/policy.json` calls it `rolling`; that label is part of the hashed file and was not changed. The comments in `PolicyGuard.sol` that say "rolling" or that `decisionHash` "binds" the score were written before deployment and are kept so the source still compiles to the deployed bytecode. Read them as: fixed window, and the hash is an attestation that is publicly detectable, not verified by the contract.
+- `setPolicy` is instant and single-key (no timelock or multisig). The agent compares both guards' limits and the policy hash every cycle, so a silent change makes the agent refuse; that is detection by the agent, not prevention by the contract. `setPolicy` can also be given inconsistent values (for example a per-action cap above the daily cap). `setTarget` emits no event. `MockVault.setGuard` can be called by anyone until it is set once; both deployments set it in the same script run.
+- The agent's HCS topic uses the agent key as submit key, so HCS is evidence independent of the admin, not of the agent. ENS and the guards are the sources the agent cannot rewrite.
+- Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time is enforced with a lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
 - The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
+
+## Threat model in short
+
+- Compromised agent key: it can only propose inside the caps (per action and per 24h window, up to 2x at a window boundary) to the allowlisted vault. It cannot change policy or call the vault. Every action is attested to HCS before it is sent.
+- Compromised admin key: it can change the policy and caps. The agent then sees a hash or limit mismatch and refuses, but an attacker who also controls the agent key is not stopped by the contract.
+- Public RPCs (one Sepolia, Hashio, one mirror node, one Tachi daemon) are assumed honest.
 
 Full technical spec: `specs/architecture.md`.
 

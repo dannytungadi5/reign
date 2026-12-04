@@ -15,6 +15,7 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 <main>
 <section class="card" id="p1"><h2>1. Identity and mandate</h2><div id="mandate">loading...</div></section>
 <section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
+<section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><div id="caps">loading...</div></section>
 <section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
 </main>
 <script type="module">
@@ -27,6 +28,11 @@ const row = (k, v) => `<div class="row"><span>${k}</span><span>${v}</span></div>
 const hs = (a) => `https://hashscan.io/testnet/contract/${a}`;
 const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
 const sp = new ethers.JsonRpcProvider('https://ethereum-sepolia-rpc.publicnode.com');
+const TACHI = 'https://rpc-signet.tachibtc.com';
+async function tachiCall(sig) {
+  const r = await (await fetch(TACHI + '/tachi_evmCall', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: H.evmAddress.toLowerCase(), to: T.guard, data: ethers.id(sig).slice(2, 10) }) })).json();
+  return r.return_data.toLowerCase();
+}
 async function mandate() {
   const reg = new ethers.Contract('0x67b728a792e789a8978b30cf1b3b641f19354b43', ['function getResolver(string) view returns (address)'], sp);
   const resolver = await reg.getResolver('reign-agent');
@@ -35,13 +41,20 @@ async function mandate() {
   const gh = (await new ethers.Contract(H.guard, ['function policyHash() view returns (bytes32)'], hp).policyHash()).toLowerCase();
   const gen = JSON.parse(atob((await (await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${H.hcsTopic}/messages/1`)).json()).message)).policyHash.toLowerCase();
   const code = ethers.keccak256(await hp.getCode(H.guard));
-  const all = ens === gh && gh === gen;
+  let tg = null, tcode = null, local = null;
+  try { tg = await tachiCall('policyHash()'); } catch (e) {}
+  try { const c = await (await fetch(TACHI + '/tachi_evmCode?address=' + T.guard)).json(); tcode = ethers.keccak256(typeof c === 'string' ? c : c.code); } catch (e) {}
+  try { local = ethers.keccak256(new Uint8Array(await (await fetch('../specs/policy.json')).arrayBuffer())).toLowerCase(); } catch (e) {}
+  const srcs = [ens, gh, gen, ...(tg ? [tg] : []), ...(local ? [local] : [])];
+  const all = srcs.every((x) => x === srcs[0]);
+  const n = srcs.length;
   $('mandate').innerHTML =
-    row('policy hash', `<code>${ens}</code>`) +
-    row('ENS = Hedera guard = HCS genesis', badge(all, all ? 'match' : 'MISMATCH')) +
+    row('policy hash (ENS)', `<code>${ens}</code>`) +
+    row(`${n} sources agree (ENS, Hedera guard, ${tg ? 'Tachi guard (live), ' : ''}HCS genesis${local ? ', specs/policy.json' : ''})`, badge(all, all ? 'match' : 'MISMATCH')) +
+    (tg ? '' : row('Tachi guard hash', badge(false, 'not reachable from browser, not checked'))) +
     row('Hedera guard', `<a href="${hs(H.guard)}"><code>${H.guard}</code></a>`) +
-    row('Tachi guard', `<code>${T.guard}</code>`) +
-    row('bytecode match (Tachi vs Hedera)', badge(code === T.guardCodeHash, code === T.guardCodeHash ? 'identical' : 'DIFFERENT')) +
+    row('Tachi guard', `<a href="${TACHI}/tachi_evmCode?address=${T.guard}"><code>${T.guard}</code></a>`) +
+    row('bytecode match (live Tachi vs live Hedera)', tcode ? badge(code === tcode, code === tcode ? 'identical' : 'DIFFERENT') : badge(code === T.guardCodeHash, code === T.guardCodeHash ? 'identical to recorded Tachi hash (Tachi not read live)' : 'DIFFERENT')) +
     row('HCS topic', `<a href="https://hashscan.io/testnet/topic/${H.hcsTopic}">${H.hcsTopic}</a>`) +
     row('mandate spec', `<a href="https://github.com/dannytungadi5/reign/blob/main/specs/policy.json">specs/policy.json</a>`);
 }
@@ -58,9 +71,19 @@ async function chain() {
     return `<div>#${msgs.length - i} ${o.event}</div>`; }).join('');
 }
 function enf() {
-  const d = H.demoTxs;
-  $('enf').innerHTML = Object.entries(d).map(([k, v]) => row(k, `${badge(v.status === 1, v.status === 1 ? 'allowed' : 'reverted')} <a href="https://hashscan.io/testnet/transaction/${v.hash}"><code>${v.hash.slice(0, 14)}...</code></a>`)).join('') +
-    row('Tachi Signet', `<a href="https://signet.tachibtcscan.com"><code>${T.guard}</code></a>`);
+  const d = { ...H.demoTxs, ...H.attackTxs };
+  $('enf').innerHTML = '';
+  $('enf').innerHTML = '<div class="row"><span><b>Hedera testnet</b></span><span></span></div>' + Object.entries(d).map(([k, v]) => row(k, `${badge(v.status === 1, v.status === 1 ? 'allowed' : 'reverted')} <a href="https://hashscan.io/testnet/transaction/${v.hash}"><code>${v.hash.slice(0, 14)}...</code></a>`)).join('') +
+    '<div class="row"><span><b>Tachi Signet</b> (receipt from the Tachi daemon)</span><span></span></div>' +
+    Object.entries({ ...T.demoTxs, ...T.attackTxs }).map(([k, v]) => row(k, `${badge(v.status === 1, v.status === 1 ? 'allowed' : 'reverted')} <a href="https://rpc-signet.tachibtc.com/tachi_evmReceipt?hash=${v.hash.slice(2)}"><code>${v.hash.slice(0, 14)}...</code></a>`)).join('');
 }
-enf(); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => $('chain').textContent = 'error: ' + e.message);
+async function caps() {
+  const g = new ethers.Contract(H.guard, ['function maxPerAction() view returns (uint256)', 'function maxPerDay() view returns (uint256)', 'function riskThreshold() view returns (uint256)', 'function spentToday() view returns (uint256)', 'function paused() view returns (bool)'], hp);
+  const pol = await (await fetch('../specs/policy.json')).json();
+  const exp = { maxPerAction: pol.limits.maxPerActionUnits, maxPerDay: pol.limits.maxPerDayUnits, riskThreshold: pol.limits.riskThreshold };
+  const live = { maxPerAction: Number(await g.maxPerAction()), maxPerDay: Number(await g.maxPerDay()), riskThreshold: Number(await g.riskThreshold()) };
+  const same = Object.keys(exp).every((k) => exp[k] === live[k]);
+  $('caps').innerHTML = Object.keys(exp).map((k) => row(k, `<code>${live[k]}</code> ${badge(exp[k] === live[k], exp[k] === live[k] ? '= policy.json' : 'DIFFERS from policy.json')}`)).join('') + row('spentToday (current 24h window)', `<code>${await g.spentToday()}</code>`) + row('paused', `<code>${await g.paused()}</code>`) + row('limits equal policy.json', badge(same, same ? 'yes' : 'NO'));
+}
+enf(); caps().catch((e) => $('caps').textContent = 'error: ' + e.message); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => $('chain').textContent = 'error: ' + e.message);
 </script></body></html>

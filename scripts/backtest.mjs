@@ -1,4 +1,4 @@
-// 90-day backtest of the deterministic rule policy under the mandate. Daily steps, HBAR/USD from CoinGecko.
+// Backtest over 89 daily steps (90 daily price points) of the deterministic rule policy under the mandate. Daily steps, HBAR/USD from CoinGecko.
 // Strategy A = stable (APY 4%), strategy B = HBAR exposure. The guard blocks moves when risk >= threshold or caps are hit.
 import fs from 'fs';
 import { computeRisk } from '../agent/src/risk.mjs';
@@ -22,6 +22,6 @@ for (let d = start; d < N - 1; d++) {
   else if (sim.rule === 'risk') log.deniedRisk++; else log.holds++;
   a *= 1 + 0.04 / 365; b *= r; bhA *= 1 + 0.04 / 365; bhB *= r;
 }
-const out = { period: '90d daily', start: new Date(j.prices[start][0]).toISOString().slice(0, 10), end: new Date(j.prices[N - 1][0]).toISOString().slice(0, 10), reignFinal: +(a + b).toFixed(3), buyHoldFinal: +(bhA + bhB).toFixed(3), allB_final: +(10 * P[N - 1] / P[start]).toFixed(3), ...log, note: 'rule-based policy only; LLM sizing not backtested (non-deterministic). Not financial advice.' };
+const out = { period: '89 daily steps (90 price points)', start: new Date(j.prices[start][0]).toISOString().slice(0, 10), end: new Date(j.prices[N - 1][0]).toISOString().slice(0, 10), reignFinal: +(a + b).toFixed(3), buyHoldFinal: +(bhA + bhB).toFixed(3), allB_final: +(10 * P[N - 1] / P[start]).toFixed(3), ...log, note: 'rule-based policy only; LLM sizing not backtested (non-deterministic). Not financial advice.' };
 fs.writeFileSync(new URL('../specs/backtest-90d.json', import.meta.url), JSON.stringify(out, null, 2));
 console.log(out);
