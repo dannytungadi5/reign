@@ -9,7 +9,7 @@ const config: HardhatUserConfig = {
   solidity: {
     version: "0.8.30",
     settings: {
-      evmVersion: "cancun", // Tachi requirement; Hedera Cancun support verified in spike A
+      evmVersion: "cancun", // Tachi requirement; Hedera Cancun support
       optimizer: { enabled: true, runs: 200 },
     },
   },
