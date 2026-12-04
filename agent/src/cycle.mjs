@@ -58,5 +58,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     } catch (e) { result = 'deny'; status = 'send-failed: ' + String(e.shortMessage || e.message).slice(0, 80); }
   }
   const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' });
-  return { status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source };
+  // Each cycle the executor writes its own status record in ENS (allowed by Enhanced Access Control for this one key only). Best effort: it never blocks or fails a cycle.
+  let ensStatus = null;
+  if (!process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); ensStatus = await writeStatus({ label: 'executor', privateKey: keys.agent.privateKey, text: `${status}/${result} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { ensStatus = 'not-written: ' + String(e.shortMessage || e.message).slice(0, 60); } }
+  return { status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source, ensStatus };
 }
