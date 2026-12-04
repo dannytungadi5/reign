@@ -4,7 +4,7 @@ const iface = new ethers.Interface(['event PolicyChanged(bytes32 oldHash, bytes3
 export async function policyEvents(guard, mirror = 'https://testnet.mirrornode.hedera.com') {
   let url = `${mirror}/api/v1/contracts/${guard}/results/logs?order=asc&limit=100`; const out = [];
   while (url) {
-    const j = await (await fetch(url, { signal: AbortSignal.timeout(20000) })).json();
+    let j; for (let a = 0; a < 3; a++) { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }); if (r.ok) { j = await r.json(); break; } if (a === 2) throw new Error('mirror node http ' + r.status); await new Promise((x) => setTimeout(x, 1500 * (a + 1))); }
     for (const l of j.logs || []) { try { const p = iface.parseLog({ topics: l.topics, data: l.data }); if (p) out.push({ ts: l.timestamp, name: p.name, args: p.args.map(String) }); } catch {} }
     url = j.links?.next ? mirror + j.links.next : null;
   }

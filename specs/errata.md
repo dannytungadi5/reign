@@ -7,3 +7,4 @@ Corrections to statements in the deployed sources, kept here because the hashed 
 - The first two live executed transactions used a decisionHash formula without the `target` field. `npm run verify` accepts both formulas.
 - Those two transactions were forced sends that reuse one attestation. The guard does not block reuse.
 - The onchain `agent-context` ENS text says the agent resolves the record "before every action". The agent resolves it at the start of every cycle and re-checks right before sending. The record was not rewritten.
+- A comment in `MockVault.sol` suggests the vault holds real HBAR in use. The HBAR is received and held; there is no withdraw function and the strategy balances are accounting units.

@@ -76,7 +76,7 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 
 - `npm test`: 14 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
 - `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
-- `npm run test:agent`: 21 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:agent`: 24 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 
 ## Attack scenes
 
@@ -123,6 +123,9 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - `npm run judge` is the 60-second path (same as `npm run verify`). `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
 - ENS identity: `npm run verify` also reads `reign.guard.hedera`, `reign.guard.tachi`, `reign.hcsTopic` and `agent-context` from ENS and compares them with `deployments.json`. The agent itself only reads `reign.policyHash` in its gate.
 - Risk replay: `npm run verify` checks that each attested score equals the weighted sum of its logged components; the raw inputs are not stored, so the components themselves are not recomputed.
+- A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event and the agent would refuse forever (`policy-events-missing`); the deployed guards were built with the real hash.
+- The `MockVault.sol` comment about real HBAR is inaccurate in tone: the HBAR is received and held, not used (see the first limit above and `specs/errata.md`).
+- The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
 - Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
 - The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.

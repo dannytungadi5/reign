@@ -24,16 +24,21 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   try { risk = computeRisk(data); } catch (e) { const l = await logToHCS(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
   const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
-  const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)'], wallet);
+  const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)'], wallet);
   const vault = new ethers.Contract(H.vault, ['function balStrategyA() view returns (uint256)', 'function balStrategyB() view returns (uint256)'], provider);
   const portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
-  const spent = BigInt(await guard.spentToday());
+  // The guard only zeroes spentToday inside proposeAndExecute once the 24h window is over, so a stale stored value must be treated as 0 or the agent would never send the tx that resets it.
+  let spent = BigInt(await guard.spentToday());
+  const windowExpired = Math.floor(Date.now() / 1000) > Number(await guard.lastReset()) + 86400;
+  if (windowExpired) spent = 0n;
   const decision = await decide(risk, policy, portfolio);
+  // The LLM amount is clamped to the source leg like the rule fallback (a larger request would only revert).
+  { const srcBal = BigInt(decision.toB ? portfolio.A : portfolio.B); if (BigInt(decision.amount) > srcBal) { decision.amount = Number(srcBal); decision.clamped = 'source-leg'; } }
   const sim = simulate(decision, risk, policy, H.vault, Number(spent));
   const reasoningHash = sha(decision.reasoning);
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.

@@ -110,6 +110,7 @@ const reuse = {};
   console.log('SUMMARY checked:', checked.join(', '));
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
+  if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
   if (summary.bad) process.exit(1);
 }
 process.exit(g.ok && c.ok ? 0 : 1);

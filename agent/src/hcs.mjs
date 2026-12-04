@@ -11,7 +11,8 @@ export async function readTopic(topic) {
 // Verify chain from raw bytes. Message 1 is the genesis (no prevHash); every later message must carry sha256(previous raw bytes).
 export function verifyChain(msgs) {
   if (!msgs.length) return { ok: false, brokenAt: 0, length: 0 };
-  if (JSON.parse(msgs[0].raw.toString()).t !== 'genesis') return { ok: false, brokenAt: msgs[0].seq, length: msgs.length };
+  let g0 = null; try { g0 = JSON.parse(msgs[0].raw.toString()); } catch {}
+  if (!g0 || g0.t !== 'genesis') return { ok: false, brokenAt: msgs[0].seq, length: msgs.length };
   for (let i = 1; i < msgs.length; i++) {
     const o = JSON.parse(msgs[i].raw.toString());
     if (o.prevHash !== sha(msgs[i - 1].raw)) return { ok: false, brokenAt: msgs[i].seq, length: msgs.length };

@@ -1,0 +1,2 @@
+specs/policy.json -text
+*.mjs text eol=lf
