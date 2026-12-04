@@ -37,7 +37,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   }
   // The analyst's signed score is its own HCS message, written before the executor's attestation (which points to it by seq). Keeps every message under one HCS chunk.
   let analystLog = null;
-  if (analyst) analystLog = await logToHCS(ctx, { ...base, event: 'analyst-attestation', analyst: analyst.compact });
+  if (analyst) { try { analystLog = await logToHCS(ctx, { ...base, event: 'analyst-attestation', analyst: analyst.compact }); } catch (e) { return { status: 'refused', reason: 'analyst-attestation-not-logged: ' + String(e.message).slice(0, 80) }; } }
   const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
   const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)'], wallet);
@@ -63,7 +63,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   // attestation BEFORE the tx
   const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
   // The exact model text, so sha256(reasoning) can be checked against the attestation's reasoningHash. Never shortened; if it does not fit one HCS message the write is refused and only the hash stays.
-  try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
+  let reasoningPublished = true; try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { reasoningPublished = false; console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
@@ -77,7 +77,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
       result = rc?.status === 1 ? 'allow' : 'deny'; status = rc?.status === 1 ? 'executed' : 'reverted-onchain';
     } catch (e) { result = 'deny'; status = 'send-failed: ' + String(e.shortMessage || e.message).slice(0, 80); }
   }
-  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' });
+  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, reasoningPublished, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' });
   // Each cycle the executor writes its own status record in ENS (allowed by Enhanced Access Control for this one key only). Best effort: it never blocks or fails a cycle.
   let ensStatus = null;
   if (!process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); ensStatus = await writeStatus({ label: 'executor', privateKey: keys.agent.privateKey, text: `${status}/${result} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { ensStatus = 'not-written: ' + String(e.shortMessage || e.message).slice(0, 60); } }

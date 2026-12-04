@@ -52,7 +52,7 @@ async function mandate() {
   const all = srcs.every((x) => x === srcs[0]);
   const n = srcs.length;
   $('mandate').innerHTML =
-    row('policy hash (ENS)', `<code>${ens}</code>`) +
+    row('policy hash (ENS)', `<code>${esc(ens)}</code>`) +
     row(`${n} sources agree (ENS, Hedera guard, ${tg ? 'Tachi guard (live), ' : ''}HCS genesis${local ? ', specs/policy.json' : ''})`, badge(all, all ? 'match' : 'MISMATCH')) +
     (tg ? '' : row('Tachi guard hash', badge(false, 'not reachable from browser, not checked'))) +
     row('Hedera guard', `<a href="${hs(H.guard)}"><code>${H.guard}</code></a>`) +
