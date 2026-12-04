@@ -10,7 +10,7 @@ An autonomous agent manages a vault. It may act only inside a public mandate. Th
 
 | Component | Where | Role |
 |---|---|---|
-| `PolicyGuard` | Hedera testnet, Tachi Signet | Only path to the vault. Enforces the mandate. |
+| `PolicyGuard` | Hedera testnet, Tachi Signet | Only path to the vault. Enforces the mandate onchain (revert on deny); the agent's own checks are advisory pre-checks. |
 | `MockVault` | both | Two strategy balances (A the stable leg, B the HBAR leg, higher yield and higher risk). `rebalance` callable only by the guard. Payable `receive()`. |
 | ENS `reign-agent.eth` | Sepolia (ENSv2) | Agent identity and the published mandate (`agent-context`, `reign.*` records). |
 | HCS topic | Hedera testnet | Hash-chained decision log. Submit key = agent key. |
@@ -35,18 +35,18 @@ Denial style is revert on both chains. Events roll back with a revert, so denial
 
 ## 5. Agent cycle
 
-1. **ENS gate.** Resolve the resolver from the ENSv2 registry, read `reign.policyHash`. Compare with the Hedera guard, the Tachi guard (via the Tachi daemon), the HCS genesis and `keccak256(specs/policy.json)`, then compare each guard's `maxPerAction`, `maxPerDay` and `riskThreshold` with `policy.json` (a `setPolicy` with the same hash but new caps is caught here). Any mismatch: refuse and log `mandate-mismatch` to HCS. ENS RPC failure: 3 retries, then last-known-good with a `stale` flag. Tachi unreachable: degraded Hedera-only mode.
+1. **ENS gate.** Resolve the resolver from the ENSv2 registry, read `reign.policyHash` (the only ENS text record the agent reads; `agent-context` is informational). Compare with the Hedera guard, the Tachi guard (via the Tachi daemon), the HCS genesis and `keccak256(specs/policy.json)`, then compare each guard's `maxPerAction`, `maxPerDay` and `riskThreshold` with `policy.json` (a `setPolicy` with the same hash but new caps is caught here). Any mismatch: refuse and log `mandate-mismatch` to HCS. ENS RPC failure: 3 retries, then last-known-good with a `stale` flag. Tachi unreachable: degraded Hedera-only mode.
 2. **Data.** CoinGecko public REST, 30 days daily, cached on disk. Data older than 30 minutes: refuse and log.
 3. **Risk (0 to 100).** `0.40 * vol + 0.30 * liq + 0.30 * mom`. vol: recent 7d volatility vs the prior window. liq: 3-day volume vs 30-day average (thin volume = riskier). mom: 7-day return (sharp drawdown = riskier). Deterministic; see `agent/src/risk.mjs`.
 4. **Decision.** An LLM (temperature 0) returns `{toB, amount, reasoning}`; amount 0 means hold. On any failure a deterministic rule runs and is logged as `rule-fallback` with the reason.
 5. **Simulate** against the policy. Advisory: it checks risk, per-action cap and daily cap only, not the allowlist or the paused flag. The guard is the enforcer.
 6. **Attest.** Log `decisionHash = sha256(JSON{target, toB, amount, risk, reasoningHash})` and the risk score to HCS before sending the transaction (the `target` field was added after the first live cycles, so older attestations omit it). The reasoning text is not stored, only its hash. The guard accepts any `bytes32` as decisionHash; the link is checked by comparing the HCS attestation with the `ActionAllowed` event, not by the contract.
-7. **Execute** `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
+7. **Re-check, then execute.** Just before sending, the gate is re-run and `paused` is re-read; any drift aborts with a `policy-drift` HCS log. Then `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
 8. **Log** the result (`allow` or `deny`, rule, status, txHash).
 
 ## 6. HCS message format
 
-Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. The chain cannot detect tampering with the last message (no successor yet), and the repo does not read Hedera's own running hash. Verification requires message 1 to be a genesis. HCS is evidence, not enforcement.
+Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`, `insufficient-data-refusal`, `policy-drift`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. The chain cannot detect tampering with the last message (no successor yet), and the repo does not read Hedera's own running hash. Verification requires message 1 to be a genesis. HCS is evidence, not enforcement.
 
 ## 7. Identity
 
@@ -69,7 +69,7 @@ One secp256k1 key. Its Ethereum address is `0xC3505824...768c`. The Tachi EVM ad
 
 ## 10. Policy change protocol
 
-The contract has no timelock. A legitimate change is: edit `specs/policy.json`, compute the new keccak256, call `setPolicy` on both guards, update the ENS `reign.policyHash` record, and append a new genesis-style message to HCS. Until all four match, the agent refuses (that is also what a silent admin change looks like). The guards' limits are compared with `policy.json` every cycle.
+A mandate change is a new deployment, not an in-place edit. The guards have no timelock, and the agent treats any `PolicyChanged` event after the constructor's as a refusal (`policy-changed-after-deploy`; zero events is also refused, `policy-events-missing`). To change the mandate: edit `specs/policy.json`, deploy new guards, set the new ENS `reign.policyHash`, and write a new HCS genesis topic. An in-place `setPolicy` is what a silent admin change looks like, so the agent refuses it. The guards' limits are compared with `policy.json` every cycle.
 
 ## 11. Out of scope
 

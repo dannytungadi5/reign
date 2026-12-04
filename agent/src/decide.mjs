@@ -1,9 +1,10 @@
 // Decision: LLM sizes the move inside the cap; deterministic rules are the logged fallback. Never silent.
 const LLM_URL = process.env.LLM_URL || 'https://text.pollinations.ai/openai';
 const LLM_MODEL = process.env.LLM_MODEL || 'openai';
-export function ruleDecision(risk, policy) {
+export function ruleDecision(risk, policy, portfolio) {
   const toB = risk.score < 45; // calm: lean to strategy B (higher yield); otherwise A (safe)
-  const amount = Math.floor(policy.maxPerAction * Math.max(0.05, 1 - risk.score / 100));
+  let amount = Math.floor(policy.maxPerAction * Math.max(0.05, 1 - risk.score / 100));
+  if (portfolio) { const src = BigInt(toB ? portfolio.A : portfolio.B); if (BigInt(amount) > src) amount = Number(src); } // never ask for more than the source leg holds (avoids a reverted tx)
   return { toB, amount, reasoning: `rule: risk ${risk.score} ${toB ? '<' : '>='} 45 so move to strategy ${toB ? 'B' : 'A'}; size scales with (1 - risk/100)`, model: 'rule-fallback', modelRequested: null };
 }
 export async function decide(risk, policy, portfolio) {
@@ -22,7 +23,7 @@ export async function decide(risk, policy, portfolio) {
     return { toB: o.toB, amount: o.amount, reasoning: String(o.reasoning || '').slice(0, 300), model: (j.model || LLM_MODEL) + '@temp0', modelRequested: LLM_MODEL };
   } catch (e) {
     console.warn('[LLM FAILED -> rule-fallback]', e.message);
-    return { ...ruleDecision(risk, policy), fallbackReason: String(e.message) };
+    return { ...ruleDecision(risk, policy, portfolio), fallbackReason: String(e.message) };
   }
 }
 // ADVISORY dry run of the numeric rules only (risk, per-action cap, daily cap). It does not know the target allowlist or the paused flag; the guard onchain is the only enforcer.

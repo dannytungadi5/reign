@@ -6,7 +6,7 @@ Summary: AI-implemented, human-architected, owner-reviewed. AI tools were used h
 
 | Path | AI involvement |
 |---|---|
-| `contracts/` (PolicyGuard, MockVault, DecoyRebalancer) | Written by the AI coding agent from a human-approved spec (denial style, no immutables, guard-only path, rolling daily cap). Compiled and tested against live chains. |
+| `contracts/` (PolicyGuard, MockVault, DecoyRebalancer) | Written by the AI coding agent from a human-approved spec (denial style, no immutables, guard-only path, fixed 24h-window daily cap). Compiled and tested against live chains. |
 | `test/` | AI-written, run by the agent. |
 | `scripts/` (deploy, demo, attack scenes, verify, ENS records, backtest) | AI-written, executed against live testnets by the agent; results are the onchain transactions in `deployments.json`. |
 | `agent/` (ENS gate, data, risk, decision, HCS chain) | AI-written to the human-approved spec (`decisions.md`, `specs/`). |

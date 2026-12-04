@@ -15,8 +15,8 @@ code{font:12px ui-monospace,monospace;word-break:break-all}a{color:var(--acc)}
 <main>
 <section class="card" id="p1"><h2>1. Identity and mandate</h2><div id="mandate">loading...</div></section>
 <section class="card" id="p2"><h2>2. Decisions (HCS audit log)</h2><div id="chain" class="row"><span>hash chain</span><span class="badge wait">checking</span></div><div class="feed" id="feed"></div></section>
-<section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><div id="caps">loading...</div></section>
 <section class="card" id="p3"><h2>3. Enforcement (allow and deny, onchain)</h2><div id="enf">loading...</div></section>
+<section class="card" id="p4"><h2>4. Guard limits (live, Hedera) vs specs/policy.json</h2><div id="caps">loading...</div></section>
 </main>
 <script type="module">
 // ethers is vendored (MIT, v6.17.0) so the page does not depend on a CDN; the CDN is only a fallback.
@@ -80,12 +80,12 @@ function enf() {
     Object.entries({ ...T.demoTxs, ...T.attackTxs }).map(([k, v]) => row(k, `${badge(v.status === 1, v.status === 1 ? 'allowed' : 'reverted')} <a href="https://rpc-signet.tachibtc.com/tachi_evmReceipt?hash=${v.hash.slice(2)}"><code>${v.hash.slice(0, 14)}...</code></a>`)).join('');
 }
 async function caps() {
-  const g = new ethers.Contract(H.guard, ['function maxPerAction() view returns (uint256)', 'function maxPerDay() view returns (uint256)', 'function riskThreshold() view returns (uint256)', 'function spentToday() view returns (uint256)', 'function paused() view returns (bool)'], hp);
+  const g = new ethers.Contract(H.guard, ['function maxPerAction() view returns (uint256)', 'function maxPerDay() view returns (uint256)', 'function riskThreshold() view returns (uint256)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)', 'function paused() view returns (bool)'], hp);
   const pol = await (await fetch('../specs/policy.json')).json();
   const exp = { maxPerAction: pol.limits.maxPerActionUnits, maxPerDay: pol.limits.maxPerDayUnits, riskThreshold: pol.limits.riskThreshold };
   const live = { maxPerAction: Number(await g.maxPerAction()), maxPerDay: Number(await g.maxPerDay()), riskThreshold: Number(await g.riskThreshold()) };
   const same = Object.keys(exp).every((k) => exp[k] === live[k]);
-  $('caps').innerHTML = Object.keys(exp).map((k) => row(k, `<code>${live[k]}</code> ${badge(exp[k] === live[k], exp[k] === live[k] ? '= policy.json' : 'DIFFERS from policy.json')}`)).join('') + row('spentToday (current 24h window)', `<code>${await g.spentToday()}</code>`) + row('paused', `<code>${await g.paused()}</code>`) + row('limits equal policy.json', badge(same, same ? 'yes' : 'NO'));
+  $('caps').innerHTML = Object.keys(exp).map((k) => row(k, `<code>${live[k]}</code> ${badge(exp[k] === live[k], exp[k] === live[k] ? '= policy.json' : 'DIFFERS from policy.json')}`)).join('') + row('spentToday (stored; resets on the first action after the window ends)', `<code>${await g.spentToday()}</code>`) + row('lastReset (window start)', `<code>${new Date(Number(await g.lastReset()) * 1000).toISOString()}</code>`) + row('window ends', `<code>${new Date((Number(await g.lastReset()) + 86400) * 1000).toISOString()}</code> ${Date.now() / 1000 > Number(await g.lastReset()) + 86400 ? badge(true, 'expired: next action starts a new window, effective spent 0') : badge(true, 'open')}`) + row('paused', `<code>${await g.paused()}</code>`) + row('limits equal policy.json', badge(same, same ? 'yes' : 'NO'));
 }
 enf(); caps().catch((e) => $('caps').textContent = 'error: ' + e.message); mandate().catch((e) => $('mandate').textContent = 'error: ' + e.message); chain().catch((e) => $('chain').textContent = 'error: ' + e.message);
 </script></body></html>

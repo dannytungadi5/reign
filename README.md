@@ -4,7 +4,7 @@
 
 This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
 
-Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, before every action:
+Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
 
 1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
 2. the **PolicyGuard** contract on **Hedera testnet**
@@ -58,7 +58,7 @@ every cycle:
 
 **Enforcement is onchain.** The guard reverts on a non-allowlisted target, an amount over the per-action cap, a daily cap breach, or a risk score at or above the threshold. The agent key cannot call the vault directly (`guard only`) and cannot change the policy (`not admin`). Denied attempts are sent with a manual gas limit so the reverted transaction really lands onchain.
 
-**HCS is evidence, not enforcement.** Each message carries `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. The genesis message has no `prevHash` field (it carries a zero `prev`), so chain verification starts at message 2. Hedera's own per-topic running hash complements this app-level chain.
+**HCS is evidence, not enforcement.** Each message carries `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. The genesis message has no `prevHash` field (it carries a zero `prev`), so chain verification starts at message 2. The repo does not read or use Hedera's own per-topic running hash; the app-level chain is the only chain verified.
 
 ### policyHash
 
@@ -104,10 +104,19 @@ Strategy A is the stable leg (fixed 4% APY), strategy B is the HBAR leg. (A comm
 - The daily cap is a fixed 24h window anchored at the first action after the previous window expires, not a sliding window. Spending can reach 2x `maxPerDay` across a window boundary. `specs/policy.json` calls it `rolling`; that label is part of the hashed file and was not changed. The comments in `PolicyGuard.sol` that say "rolling" or that `decisionHash` "binds" the score were written before deployment and are kept so the source still compiles to the deployed bytecode. Read them as: fixed window, and the hash is an attestation that is publicly detectable, not verified by the contract.
 - `setPolicy` is instant and single-key (no timelock or multisig). The agent compares both guards' limits and the policy hash every cycle, so a silent change makes the agent refuse; that is detection by the agent, not prevention by the contract. `setPolicy` can also be given inconsistent values (for example a per-action cap above the daily cap). `setTarget` emits no event. `MockVault.setGuard` can be called by anyone until it is set once; both deployments set it in the same script run.
 - The agent's HCS topic uses the agent key as submit key, so HCS is evidence independent of the admin, not of the agent. ENS and the guards are the sources the agent cannot rewrite.
-- Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time is enforced with a lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
+- Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time per machine is enforced with an owner-checked lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
 - The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change.
 - `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
 - The same limit number means different value on each chain (units are sats on Tachi and tinybars on Hedera).
+- The allowlist cannot be enumerated: the guard only answers `allowedTargets(address)` for a specific address, and `setTarget` emits no event. `npm run verify` checks the known vaults only; an extra allowlisted target would not be seen.
+- Replay: the guard accepts any `bytes32` decisionHash and does not block reuse. `npm run verify` prints a warning when one attestation backs several executed txs (the two live forced sends share one).
+- Between the final re-check and the transaction there is still a short window; the agent re-reads the mandate (ENS, hashes, limits, allowlist) and the paused flag right before sending and aborts with a `policy-drift` HCS log, but only the guard enforces at execution time.
+- Mandate change = new deployment. Changing the policy is `setPolicy` plus ENS plus a new genesis; the agent and `npm run watch:policy` treat any `setPolicy` after deployment as a refusal, so the supported path for a changed mandate is a new deployment and new genesis, not an in-place edit.
+- Demo scale: the caps (1,000,000 per action, 2,500,000 per day) are accounting units, not real value.
+- The Tachi side has no HCS-style attestation: its attestations live on Hedera HCS only, so the Tachi leg is checked by guard state and transactions, not by an attestation chain.
+- Sats vs tinybars: the same limit number means sats on Tachi and tinybars on Hedera.
+- The cycle lock is per machine (a file with an owner token); two machines running cycles would not see each other.
+- `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
 - Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
 - The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
@@ -123,4 +132,4 @@ The agent checks the Hedera guard's `PolicyChanged` events (mirror node) in its 
 
 Full technical spec: `specs/architecture.md`.
 
-See `AI-USAGE.md` for how AI was used, `decisions.md` for design decisions, `specs/` and `prompts/`.
+See `AI-USAGE.md` for how AI was used, `decisions.md` for design decisions, `specs/` (including `specs/errata.md`) and `prompts/`.

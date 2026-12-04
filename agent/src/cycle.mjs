@@ -20,7 +20,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   }
   const data = await fetchLiveData();
   if (isStale(data)) { const l = await logToHCS(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
-  const risk = computeRisk(data);
+  let risk;
+  try { risk = computeRisk(data); } catch (e) { const l = await logToHCS(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
   const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
   const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)'], wallet);
@@ -35,6 +36,10 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
+    // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
+    let drift = null;
+    try { const g2 = await ensGate({ dep }); if (!g2.ok) drift = g2.reason; else if (await new ethers.Contract(H.guard, ['function paused() view returns (bool)'], provider).paused()) drift = 'paused'; } catch (e) { drift = 'recheck-failed: ' + String(e.message).slice(0, 80); }
+    if (drift) { const l = await logToHCS(ctx, { ...base, event: 'policy-drift', decisionHash, reason: drift }); return { status: 'refused', reason: 'policy-drift: ' + drift, hcsPre: pre, hcs: l }; }
     try {
       const tx = await guard.proposeAndExecute(H.vault, decision.amount, decision.toB, risk.score, decisionHash, { gasLimit: 400000 });
       txHash = tx.hash;

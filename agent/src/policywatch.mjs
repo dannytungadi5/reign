@@ -14,6 +14,7 @@ export async function policyEvents(guard, mirror = 'https://testnet.mirrornode.h
 export function judge(events, localHash) {
   const changes = events.filter((e) => e.name === 'PolicyChanged');
   const last = changes.length ? changes[changes.length - 1].args[1].toLowerCase() : null;
+  if (changes.length === 0) return { ok: false, reason: 'policy-events-missing' }; // the constructor always emits one; zero means the log is incomplete
   if (changes.length > 1) return { ok: false, reason: 'policy-changed-after-deploy' };
   if (last && last !== localHash.toLowerCase()) return { ok: false, reason: 'policy-event-hash-differs-from-file' };
   return { ok: true, changes: changes.length };

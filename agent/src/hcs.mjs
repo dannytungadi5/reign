@@ -5,7 +5,7 @@ const MIRROR = 'https://testnet.mirrornode.hedera.com/api/v1';
 const sha = (b) => '0x' + createHash('sha256').update(b).digest('hex');
 export async function readTopic(topic) {
   const out = []; let url = `${MIRROR}/topics/${topic}/messages?limit=100&order=asc`;
-  while (url) { const j = await fetch(url).then((r) => r.json()); for (const m of j.messages || []) out.push({ seq: m.sequence_number, raw: Buffer.from(m.message, 'base64'), ts: m.consensus_timestamp }); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
+  while (url) { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('mirror node http ' + r.status); const j = await r.json(); for (const m of j.messages || []) out.push({ seq: m.sequence_number, raw: Buffer.from(m.message, 'base64'), ts: m.consensus_timestamp }); url = j.links?.next ? 'https://testnet.mirrornode.hedera.com' + j.links.next : null; }
   return out;
 }
 // Verify chain from raw bytes. Message 1 is the genesis (no prevHash); every later message must carry sha256(previous raw bytes).
@@ -18,11 +18,23 @@ export function verifyChain(msgs) {
   }
   return { ok: true, length: msgs.length };
 }
+// Genesis = message 1, read directly (not the first element of a paged list).
+export async function readMessage(topic, seq) {
+  const r = await fetch(`${MIRROR}/topics/${topic}/messages/${seq}`, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('mirror node http ' + r.status);
+  const m = await r.json(); return { seq: m.sequence_number, raw: Buffer.from(m.message, 'base64'), ts: m.consensus_timestamp };
+}
+// Last message only (limit=1, newest first): cheap, no full paging.
+export async function readLast(topic) {
+  const r = await fetch(`${MIRROR}/topics/${topic}/messages?limit=1&order=desc`, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('mirror node http ' + r.status);
+  const m = (await r.json()).messages?.[0]; return m ? { seq: m.sequence_number, raw: Buffer.from(m.message, 'base64'), ts: m.consensus_timestamp } : null;
+}
 let lock = Promise.resolve();
 export function logToHCS({ topic, accountId, agentKeyHex }, body) {
   const run = async () => {
     let prev = null;
-    for (let i = 0; i < 5 && !prev; i++) { const m = await readTopic(topic); if (m.length) prev = m[m.length - 1]; else await new Promise((r) => setTimeout(r, 2000)); }
+    for (let i = 0; i < 5 && !prev; i++) { prev = await readLast(topic).catch(() => null); if (!prev) await new Promise((r) => setTimeout(r, 2000)); }
     if (!prev) throw new Error('HCS topic has no messages (no genesis); refusing to write');
     const msg = JSON.stringify({ ...body, prevHash: sha(prev.raw) });
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
@@ -31,7 +43,7 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
     const rc = await tx.getReceipt(client); client.close();
     // wait for mirror visibility so the next write reads the right prev
     let seen = false;
-    for (let i = 0; i < 20 && !seen; i++) { const m = await readTopic(topic); if (m.length >= Number(rc.topicSequenceNumber)) seen = true; else await new Promise((r) => setTimeout(r, 1500)); }
+    for (let i = 0; i < 20 && !seen; i++) { const m = await readLast(topic).catch(() => null); if (m && m.seq >= Number(rc.topicSequenceNumber)) seen = true; else await new Promise((r) => setTimeout(r, 1500)); }
     if (!seen) throw new Error('mirror node has not shown HCS message ' + rc.topicSequenceNumber + ' after 30s; stopping so the next write cannot break prevHash');
     return { seq: Number(rc.topicSequenceNumber), tx: tx.transactionId.toString() };
   };
