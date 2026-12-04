@@ -14,11 +14,12 @@ export async function analystSign({ privateKey, data }) {
   return { payload, signature: await new ethers.Wallet(privateKey).signMessage(payload), score: r.score, components: r.components };
 }
 // Executor side. Returns { ok, reason?, signer, score, ensAddress }.
-export async function checkAnalyst({ att, execRisk, ensAddress }) {
+export async function checkAnalyst({ att, execRisk, ensAddress, dataAt }) {
   const ens = ensAddress ?? await urAddr(ANALYST_NAME);
   let signer; try { signer = ethers.verifyMessage(att.payload, att.signature); } catch { return { ok: false, reason: 'analyst-bad-signature', ensAddress: ens }; }
   if (signer.toLowerCase() !== String(ens).toLowerCase()) return { ok: false, reason: 'analyst-not-the-ens-listed-address', signer, ensAddress: ens };
   const p = JSON.parse(att.payload);
+  if (dataAt !== undefined && p.dataAt !== dataAt) return { ok: false, reason: `analyst-data-mismatch ${p.dataAt} vs ${dataAt}`, signer, ensAddress: ens, score: p.score }; // the signed score must be about the same data fetch
   if (Math.abs(p.score - execRisk.score) > MAX_SCORE_GAP) return { ok: false, reason: `analyst-score-gap ${p.score} vs ${execRisk.score}`, signer, ensAddress: ens, score: p.score };
   return { ok: true, signer, ensAddress: ens, score: p.score };
 }

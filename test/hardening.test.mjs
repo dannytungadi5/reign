@@ -52,3 +52,12 @@ test('verify.mjs declares summary before its first use (no TDZ in the EAC block)
   const fs = await import('fs'); const src = fs.readFileSync(new URL('../scripts/verify.mjs', import.meta.url), 'utf8');
   assert.ok(src.indexOf('let summary') < src.indexOf('summary.bad'));
 });
+test('checkAnalyst rejects a signed score about different data', async () => {
+  const { ethers } = await import('ethers');
+  const { checkAnalyst } = await import('../agent/src/analyst.mjs');
+  const w = ethers.Wallet.createRandom();
+  const payload = JSON.stringify({ v: 1, score: 40, components: { vol: 1, liq: 1, mom: 1 }, dataAt: 'T1' });
+  const att = { payload, signature: await w.signMessage(payload), score: 40, components: { vol: 1, liq: 1, mom: 1 } };
+  assert.equal((await checkAnalyst({ att, execRisk: { score: 41 }, ensAddress: w.address, dataAt: 'T1' })).ok, true);
+  assert.match((await checkAnalyst({ att, execRisk: { score: 41 }, ensAddress: w.address, dataAt: 'T2' })).reason, /^analyst-data-mismatch/);
+});

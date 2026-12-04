@@ -35,7 +35,7 @@ try {
   // auto: the model (decide.mjs, rule fallback logged) decides; nothing about the outcome is scripted. deny-target: scripted attack, a target that is not the allowlisted vault.
   if (mode === 'auto') { const d = await decide(risk, { ...policy, spentToday: 0 }, { A: '1000000', B: '1000000' }); toB = d.toB; amount = d.amount; model = d.model; reasoning = d.reasoning; if (d.fallbackReason) console.log('LLM fallback:', d.fallbackReason); }
   const target = mode === 'deny-target' ? H.evmAddress : T.vault;
-  if (mode === 'auto' && amount === 0) { const l = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'hold' }, reasoningHash: sha(reasoning) }); console.log('model chose to hold; attestation seq', l.seq); throw new Error('gate-refused'); }
+  if (mode === 'auto' && amount === 0) { const l = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'hold' } }); console.log('model chose to hold; attestation seq', l.seq); throw new Error('gate-refused'); }
   const reasoningHash = sha(reasoning);
   const decisionHash = sha(JSON.stringify({ target, toB, amount, risk: risk.score, reasoningHash }));
   const sim = simulate({ amount }, risk, policy, T.vault, 0); if (mode === 'deny-target') { sim.result = 'deny'; sim.rule = 'target'; }

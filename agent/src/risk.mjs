@@ -11,6 +11,7 @@ export function computeRisk(data) {
   const z = (volRecent - mean(base.map((_, i) => sd(base.slice(Math.max(0, i - 6), i + 1))))) / volBase;
   const vol = clamp(50 + 25 * (volRecent / volBase - 1) + 10 * z);
   const vLast = mean(v.slice(-3)), vAvg = mean(v);
+  if (!(vAvg > 0)) throw new Error('insufficient-data: zero or missing volume');
   const liq = clamp(50 - 40 * (vLast / vAvg - 1)); // thin volume vs 30d average = riskier
   const ret7 = p[p.length - 1] / p[p.length - 8] - 1;
   const mom = clamp(50 - 250 * ret7); // sharp drawdown = riskier

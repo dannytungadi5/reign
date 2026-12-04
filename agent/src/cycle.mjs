@@ -40,9 +40,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   // Second agent: the analyst (separate key, ENS name risk.reign-agent.eth) signs an independent risk score; the executor checks the signer against ENS and the score gap before attesting.
   let analyst = null;
   if (keys.analyst) {
-    try { const a = await analystSign({ privateKey: keys.analyst.privateKey, data }); const c = await checkAnalyst({ att: a, execRisk: risk }); analyst = { ...c, compact: compact(a, data.fetchedAt) }; }
+    try { const a = await analystSign({ privateKey: keys.analyst.privateKey, data }); const c = await checkAnalyst({ att: a, execRisk: risk, dataAt: data.fetchedAt }); analyst = { ...c, compact: compact(a, data.fetchedAt) }; }
     catch (e) { analyst = { ok: false, reason: 'analyst-error: ' + String(e.message).slice(0, 80) }; }
-    if (!analyst.ok) { const cls = /^analyst-score-gap|^analyst-not-the/.test(analyst.reason) ? { event: 'gate-refusal', class: 'analyst-disagreement' } : { event: 'gate-refusal', class: 'availability' }; const l = await logRefusal(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: analyst.reason } }); return { status: 'refused', reason: analyst.reason, hcs: l }; }
+    if (!analyst.ok) { const cls = /^analyst-score-gap|^analyst-not-the|^analyst-data-mismatch/.test(analyst.reason) ? { event: 'gate-refusal', class: 'analyst-disagreement' } : { event: 'gate-refusal', class: 'availability' }; const l = await logRefusal(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: analyst.reason } }); return { status: 'refused', reason: analyst.reason, hcs: l }; }
   }
   // The analyst's signed score is its own HCS message, written before the executor's attestation (which points to it by seq). Keeps every message under one HCS chunk.
   let analystLog = null;
@@ -86,7 +86,13 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
       result = rc?.status === 1 ? 'allow' : 'deny'; status = rc?.status === 1 ? 'executed' : 'reverted-onchain';
     } catch (e) { result = 'deny'; status = 'send-failed: ' + String(e.shortMessage || e.message).slice(0, 80); }
   }
-  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, reasoningPublished, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' });
+  // The result record is the only proof a sent tx happened: never throw after the send. Full record first, then a minimal one, then a loud stderr line.
+  let post;
+  try { post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, reasoningPublished, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' }); }
+  catch (e) {
+    try { post = await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'result', decisionHash, policy: { result, rule }, status: String(status).slice(0, 60), txHash, chain: 'hedera-testnet', truncated: true }); }
+    catch (e2) { console.error('RESULT RECORD NOT WRITTEN to HCS (tx ' + txHash + ', status ' + status + '): ' + String(e2.message).slice(0, 80)); process.exitCode = 1; post = { seq: null }; }
+  }
   // Each cycle the executor writes its own status record in ENS (allowed by Enhanced Access Control for this one key only). Best effort: it never blocks or fails a cycle.
   let ensStatus = null;
   if (!process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); ensStatus = await writeStatus({ label: 'executor', privateKey: keys.agent.privateKey, text: `${status}/${result} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { ensStatus = 'not-written: ' + String(e.shortMessage || e.message).slice(0, 60); } }
