@@ -1,0 +1,61 @@
+# Reign: technical specification
+
+This is the technical spec the build followed. It matches the code in this repository.
+
+## 1. Goal
+
+An autonomous agent manages a vault. It may act only inside a public mandate. The mandate is published once as a hash and enforced onchain on two chains. Every decision leaves a public, hash-chained record.
+
+## 2. Components
+
+| Component | Where | Role |
+|---|---|---|
+| `PolicyGuard` | Hedera testnet, Tachi Signet | Only path to the vault. Enforces the mandate. |
+| `MockVault` | both | Two strategy balances (A safe, B higher yield). `rebalance` callable only by the guard. Payable `receive()`. |
+| ENS `reign-agent.eth` | Sepolia (ENSv2) | Agent identity and the published mandate (`agent-context`, `reign.*` records). |
+| HCS topic | Hedera testnet | Hash-chained decision log. Submit key = agent key. |
+| Agent | `agent/` | Cycle: gate, data, risk, decide, simulate, attest, execute, log. |
+| MCP server | `mcp-server/` | `getPolicy`, `getDecisionLog`, `verifyChain`. |
+| Dashboard | `dashboard/` | Read-only view: mandate, decisions, enforcement. |
+
+## 3. PolicyGuard
+
+State: `admin`, `agent`, `policyHash`, `maxPerAction`, `maxPerDay`, `riskThreshold`, `allowedTargets`, `spentToday`, `lastReset`, `paused`, `actionCounter`. No immutables, so runtime bytecode does not depend on constructor arguments and is identical on both chains.
+
+`proposeAndExecute(target, amount, toB, riskScore, decisionHash)`, callable only by `agent`. It reverts with, in order:
+`paused`, `deny:target` (target not allowlisted), `deny:risk` (riskScore >= riskThreshold), `deny:limit` (amount > maxPerAction), `deny:daily` (spentToday + amount > maxPerDay, rolling 24h window). On success the guard builds the vault calldata itself, so there is nothing for the agent to mismatch.
+
+Admin-only: `setTarget`, `setPolicy` (emits `PolicyChanged(old, new)`), `setPaused`. The agent key cannot call any of these and cannot call the vault directly.
+
+Denial style is revert on both chains. Events roll back with a revert, so denials are read from transaction status plus the HCS log.
+
+## 4. Mandate and policy hash
+
+`specs/policy.json` holds limits, units, targets and deny style. `policyHash = keccak256(exact bytes of the file)`. No canonical re-serialization. The hash is published in four places: guard storage on both chains, the ENS `reign.policyHash` record, the HCS genesis message.
+
+## 5. Agent cycle
+
+1. **ENS gate.** Resolve the resolver from the ENSv2 registry, read `reign.policyHash`. Compare with the Hedera guard, the Tachi guard (via the Tachi daemon) and the HCS genesis. Any mismatch: refuse and log `mandate-mismatch` to HCS. ENS RPC failure: 3 retries, then last-known-good with a `stale` flag. Tachi unreachable: degraded Hedera-only mode.
+2. **Data.** CoinGecko public REST, 30 days daily, cached on disk. Data older than 30 minutes: refuse and log.
+3. **Risk (0 to 100).** `0.40 * vol + 0.30 * liq + 0.30 * mom`. vol: recent 7d volatility vs the prior window. liq: 3-day volume vs 30-day average (thin volume = riskier). mom: 7-day return (sharp drawdown = riskier). Deterministic; see `agent/src/risk.mjs`.
+4. **Decision.** An LLM (temperature 0) returns `{toB, amount, reasoning}`; amount 0 means hold. On any failure a deterministic rule runs and is logged as `rule-fallback` with the reason.
+5. **Simulate** against the policy.
+6. **Attest.** Log `decisionHash = sha256(toB, amount, risk, sha256(reasoning))` and the risk score to HCS before sending the transaction. The reasoning text is not stored, only its hash.
+7. **Execute** `proposeAndExecute` with a manual gas limit so a denied transaction is mined and visible.
+8. **Log** the result (`allow` or `deny`, rule, status, txHash).
+
+## 6. HCS message format
+
+Message 1 is the genesis: `{"t":"genesis","v":1,"policyHash","policyUri","ens","seq":0,"prev"}`. Every later message is JSON with `prevHash` as the first field: `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. Events: `attestation`, `result`, `mandate-mismatch`, `stale-data-refusal`. Messages are well under 1 KB and hold numbers and hashes, no keys and no prompts. Verification (`verifyChain`) hashes raw bytes and never re-serializes JSON. Hedera's own running hash per topic complements this app-level chain. HCS is evidence, not enforcement.
+
+## 7. Identity
+
+One secp256k1 key. Its Ethereum address is `0xC3505824...768c`. The Tachi EVM address derivation is the standard keccak of the public key (x-only key with even Y), so the same address works on Tachi. The Hedera account was created from that EVM address (ECDSA key with EVM address), so one key works on all three.
+
+## 8. Cross-chain proof
+
+`scripts/verify-bytecode.mjs` compares Tachi `getEvmCode` with Hedera `eth_getCode` for guard and vault. Compiler: solc 0.8.30, evmVersion cancun, optimizer 200.
+
+## 9. Out of scope
+
+Mainnet deployment, a live DeFi venue (the vault is a mock), LLM backtesting, HTS venue contracts.

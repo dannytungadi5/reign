@@ -95,4 +95,6 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
 - The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
 
+Full technical spec: `specs/architecture.md`.
+
 See `AI-USAGE.md` for how AI was used, `decisions.md` for design decisions, `specs/` and `prompts/`.
