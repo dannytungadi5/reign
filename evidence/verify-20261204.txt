@@ -1,4 +1,4 @@
-# npm run verify, 2026-12-04T03:20Z, repo HEAD 939aea0
+# npm run verify, 2026-12-04T03:54Z, run at repo HEAD 82ece6a (this file is committed right after)
 
 ENS reign-agent.eth policyHash : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
 Hedera guard policyHash        : 0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d
@@ -11,22 +11,31 @@ MockVault.guard() == deployed guard : yes
 Hedera guard admin / agent     : 0xD29796E787B623F947a0eEc04Dee13d7b836f4B8 / 0xC3505824726780130BF103809507a128863a768c (different keys) | paused: false
 stale ENS cache: false | degraded: no
 MANDATE MATCH (all sources agree)
-HCS hash chain VERIFIED (26 messages; the last message has no successor, so it is not yet anchored)
+HCS hash chain VERIFIED (37 messages; the last message has no successor, so it is not yet anchored)
 ENS record reign.guard.hedera matches deployments.json
 ENS record reign.guard.tachi matches deployments.json
 ENS record reign.hcsTopic matches deployments.json
 ENS record agent-context names Hedera guard+vault+topic matches deployments.json
 ENS record agent-context names Tachi guard+vault matches deployments.json
+ENS fleet executor.reign-agent.eth   executor        0xC3505824726780130BF103809507a128863a768c | consent proof: valid | status: skipped/hold risk 35 hcs 37 2026-12-04T03:49:32.900Z
+ENS fleet risk.reign-agent.eth       risk-analyst    0x4378f95Eb0135C5285756c4cA99b247db81a243f | consent proof: valid | status: registered, no cycle yet
+ENS fleet tachi.reign-agent.eth      tachi-executor  0xC3505824726780130BF103809507a128863a768c | consent proof: valid | status: denied target risk 35 hcs 34 2026-12-04T03:45:34.592Z
+ENS reign-agent.eth lists 2 accounts on Hedera testnet (chain 296): 0xC35058 proven, 0x4378f9 proven
 note: legacy decisionHash formula (no target field) for 0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab3cac0a5ddef0cf4
 note: legacy decisionHash formula (no target field) for 0x8da69e6497a9604464bf651de095132c6f5301d9d8768b1339bc26751e8bfe3c
-Tachi txs attested before execution (HCS) and matching their receipt: 1 allow, 1 deny, 0 not linked, 0 not verified
-executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash): 2 ok, 0 not linked, 0 not verified (RPC)
-WARNING: decisionHash 0x5b5b47b9173e92bcac3defee381c5980afefc4aa43395fade194452d8d04ea7b was used by 2 executed txs (one attestation, several sends: replay is not blocked by the guard)
-risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed): 12 consistent, 0 inconsistent
+Tachi txs: attestation precedes the result in HCS order, same decisionHash, receipt status equals the logged verdict (time order and calldata are NOT checked on Tachi): 2 allow, 2 deny, 0 not linked, 0 not verified
+executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash): 3 ok, 0 not linked, 0 not verified (RPC)
+WARNING: decisionHash 0x5b5b47b9173e92bcac3defee381c5980afefc4aa43395fade194452d8d04ea7b was used by 2 executed txs (KNOWN 1:many exception: the two forced live demo sends share one attestation; replay is not blocked by the guard, see README Honest limits)
+risk analyst (risk.reign-agent.eth, separate key): signed attestations 1 valid and linked to an executor attestation, 0 invalid; 16 attestations without an analyst (before the analyst existed, or scripted Tachi scenes)
+risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed): 17 consistent, 0 inconsistent
 aborted/refused cycle messages by type: {"mandate-mismatch":1}
 duplicate (decisionId, event) HCS writes: 0
-degraded cycles in the HCS log (attestations with an ens.degraded flag): 1 of 12
+degraded cycles in the HCS log (attestations with an ens.degraded flag): 1 of 17
 Tachi vault allowlisted on the Tachi guard: true
 SUMMARY checked: ENS policyHash, Hedera guard hash, HCS genesis, local policy.json, Hedera limits + vault allowlisted, HCS chain, tx-to-attestation links, Tachi guard hash + limits, Tachi allowlist (specific vault only)
 SUMMARY degraded: none
 SUMMARY not checked: none (the allowlist cannot be enumerated, only specific targets can be queried)
+RESULT evidence (HCS chain, tx links, risk replay): VERIFIED
+RESULT live gate re-read now (ENS, guards, limits, file): OK
+
+exit code: 0
