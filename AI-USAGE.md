@@ -11,7 +11,8 @@ Summary: AI tools were used heavily. The human owner set the idea, the mandate d
 | `scripts/` (deploy, demo, attack scenes, verify, ENS records, backtest) | AI-written, executed against live testnets by the agent; results are the onchain transactions in `deployments.json`. |
 | `agent/` (ENS gate, data, risk, decision, HCS chain) | AI-written to the human-approved spec (`decisions.md`, `specs/`). |
 | `mcp-server/`, `dashboard/` | AI-written. |
-| `README.md`, `decisions.md` | AI-drafted, reviewed by the owner (2026-12-04). |
+| `decisions.md` | AI-drafted, reviewed by the owner (2026-12-04). |
+| `README.md` | AI-drafted. Final owner review pending (update this line after review). |
 | Demo video narration | Human. |
 
 ## Human role
