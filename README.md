@@ -126,6 +126,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event and the agent would refuse forever (`policy-events-missing`); the deployed guards were built with the real hash.
 - The `MockVault.sol` comment about real HBAR is inaccurate in tone: the HBAR is received and held, not used (see the first limit above and `specs/errata.md`).
 - The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
+- Tachi outage: by default the agent keeps running Hedera-only and logs `degraded: tachi-unreachable`; set `REIGN_REQUIRE_TACHI=1` to refuse instead. `npm run verify` labels such a run `MATCH (DEGRADED ...)`.
 - Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
 - The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.

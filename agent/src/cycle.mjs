@@ -18,6 +18,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
+  // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
+  if (process.env.REIGN_REQUIRE_TACHI === '1' && !gate.tachiGuard) { const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: 'tachi-required-but-unreachable' } }); return { status: 'refused', reason: 'tachi-required-but-unreachable', hcs: l }; }
   const data = await fetchLiveData();
   if (isStale(data)) { const l = await logToHCS(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
   let risk;

@@ -22,7 +22,7 @@ if (g.tachiLimits) console.log('Tachi guard limits             :', Object.entrie
 }
 if (g.stale) console.log('WARNING: ENS value came from a cache (RPC unreachable), not a live read. Treat this run as degraded, not as a full pass.');
 console.log('stale ENS cache:', !!g.stale, '| degraded:', g.degraded ?? 'no');
-console.log('MANDATE', g.ok ? 'MATCH (all available sources agree)' : 'MISMATCH (' + g.reason + (g.limitDiffs ? ': ' + g.limitDiffs.join(',') : '') + ')');
+console.log('MANDATE', g.ok ? (g.tachiGuard ? 'MATCH (all sources agree)' : 'MATCH (DEGRADED: Tachi guard not read; Hedera, ENS, HCS and local file agree)') : 'MISMATCH (' + g.reason + (g.limitDiffs ? ': ' + g.limitDiffs.join(',') : '') + ')');
 const c = verifyChain(await readTopic(dep.hederaTestnet.hcsTopic));
 console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last message has no successor, so it is not yet anchored)` : `BROKEN at seq ${c.brokenAt}`);
 // ENS identity records: the guard addresses and HCS topic published in ENS must equal deployments.json, and agent-context must name the same guards, vaults and topic.
@@ -39,7 +39,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
     const checks = { 'reign.guard.hedera': eq(gh, H.guard), 'reign.guard.tachi': eq(gt, T.guard), 'reign.hcsTopic': eq(topicRec, H.hcsTopic), 'agent-context names Hedera guard+vault+topic': [H.guard, H.vault, H.hcsTopic].every((x) => ctx.toLowerCase().includes(x.toLowerCase())), 'agent-context names Tachi guard+vault': [T.guard, T.vault].every((x) => ctx.toLowerCase().includes(x.toLowerCase())) };
     for (const [k, v] of Object.entries(checks)) console.log('ENS record', k, v ? 'matches deployments.json' : 'DIFFERS from deployments.json');
     if (Object.values(checks).some((v) => !v)) { console.log('ENS identity records do not match the deployment'); process.exit(1); }
-  } catch (e) { console.log('ENS identity records NOT checked (read failed):', String(e.message).slice(0, 80)); }
+  } catch (e) { console.log('ENS identity records NOT VERIFIED (read failed):', String(e.message).slice(0, 80)); globalThis.__identityUnchecked = true; }
 }
 // Link each executed tx to its HCS attestation. Per executed result message:
 //  1. an attestation with the SAME decisionHash and a LOWER sequence number exists,
@@ -107,6 +107,7 @@ const reuse = {};
   if (!g.tachiGuard) notChecked.push('Tachi guard (unreachable)'); else checked.push('Tachi guard hash' + (g.tachiLimits ? ' + limits' : ''));
   if (g.tachiGuard && !g.tachiLimits) notChecked.push('Tachi limits');
   if (g.tachiGuard && tachiAllow === null) notChecked.push('Tachi allowlist (allowedTargets)'); else if (g.tachiGuard) checked.push('Tachi allowlist (specific vault only)');
+  if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');
   console.log('SUMMARY checked:', checked.join(', '));
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');

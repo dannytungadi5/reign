@@ -14,7 +14,8 @@ export function verifyChain(msgs) {
   let g0 = null; try { g0 = JSON.parse(msgs[0].raw.toString()); } catch {}
   if (!g0 || g0.t !== 'genesis') return { ok: false, brokenAt: msgs[0].seq, length: msgs.length };
   for (let i = 1; i < msgs.length; i++) {
-    const o = JSON.parse(msgs[i].raw.toString());
+    if (Number(msgs[i].seq) !== Number(msgs[i - 1].seq) + 1) return { ok: false, brokenAt: msgs[i].seq, length: msgs.length, reason: 'sequence gap' };
+    let o; try { o = JSON.parse(msgs[i].raw.toString()); } catch { return { ok: false, brokenAt: msgs[i].seq, length: msgs.length, reason: 'not json' }; }
     if (o.prevHash !== sha(msgs[i - 1].raw)) return { ok: false, brokenAt: msgs[i].seq, length: msgs.length };
   }
   return { ok: true, length: msgs.length };
