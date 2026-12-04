@@ -66,6 +66,15 @@ every cycle:
 
 Hedera testnet (all in `deployments.json`, `hederaTestnet.demoTxs`): ALLOW-1 and ALLOW-2 succeed, DENY-TARGET, DENY-LIMIT and DENY-RISK revert onchain. The same five attempts were run on Tachi Signet.
 
+## Tests
+
+- `npm test`: 11 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window, pause, admin-only setters, guard-only vault).
+- `npm run test:agent`: 9 tests (ENS mandate-mismatch refusal logic, degraded Tachi mode, HCS hash chain tamper detection, risk score, policy simulation).
+
+## Attack scenes
+
+The agent key itself tries to bypass the guard, on both chains: call the vault directly (reverts, `guard only`) and call `setTarget` (reverts, not admin). `npm run attack:hedera`, `npm run attack:tachi`. Hedera hashes are in `deployments.json` (`attackTxs`).
+
 ## MCP server
 
 Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onrender.com/mcp` (health: `/health`). Locally `npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status), `getDecisionLog` and `verifyChain`.

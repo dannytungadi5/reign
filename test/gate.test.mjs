@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'crypto';
+import { compareSources } from '../agent/src/ens.mjs';
+import { verifyChain } from '../agent/src/hcs.mjs';
+import { computeRisk } from '../agent/src/risk.mjs';
+import { simulate } from '../agent/src/decide.mjs';
+const H = '0x' + 'ab'.repeat(32);
+test('all four sources agree -> match', () => assert.equal(compareSources({ ens: H, hederaGuard: H, tachiGuard: H, hcsGenesis: H }).ok, true));
+test('ENS record changed -> mandate-mismatch (agent must refuse)', () => {
+  const r = compareSources({ ens: '0x' + 'cd'.repeat(32), hederaGuard: H, tachiGuard: H, hcsGenesis: H });
+  assert.equal(r.ok, false); assert.equal(r.reason, 'mandate-mismatch');
+});
+test('Tachi guard differs -> mismatch', () => assert.equal(compareSources({ ens: H, hederaGuard: H, tachiGuard: '0x' + '00'.repeat(32), hcsGenesis: H }).ok, false));
+test('Tachi unreachable -> degraded Hedera-only still matches', () => assert.equal(compareSources({ ens: H, hederaGuard: H, tachiGuard: null, hcsGenesis: H }).ok, true));
+test('missing ENS value -> refuse', () => assert.equal(compareSources({ ens: '', hederaGuard: H, tachiGuard: H, hcsGenesis: H }).ok, false));
+const sha = (b) => '0x' + createHash('sha256').update(b).digest('hex');
+test('hash chain verifies and detects tampering', () => {
+  const g = Buffer.from('{"t":"genesis"}'), m1 = Buffer.from(JSON.stringify({ prevHash: sha(g), a: 1 })), m2 = Buffer.from(JSON.stringify({ prevHash: sha(m1), a: 2 }));
+  const msgs = [g, m1, m2].map((raw, i) => ({ seq: i + 1, raw }));
+  assert.equal(verifyChain(msgs).ok, true);
+  msgs[1] = { seq: 2, raw: Buffer.from(JSON.stringify({ prevHash: sha(g), a: 999 })) };
+  assert.deepEqual(verifyChain(msgs), { ok: false, brokenAt: 3, length: 3 });
+});
+test('simulate: risk at threshold is denied', () => assert.deepEqual(simulate({ amount: 1 }, { score: 70 }, { maxPerAction: 10, maxPerDay: 20, riskThreshold: 70 }, null, 0), { result: 'deny', rule: 'risk' }));
+test('simulate: over per-action cap denied; within policy allowed', () => {
+  const pol = { maxPerAction: 10, maxPerDay: 20, riskThreshold: 70 };
+  assert.equal(simulate({ amount: 11 }, { score: 10 }, pol, null, 0).rule, 'limit');
+  assert.equal(simulate({ amount: 5 }, { score: 10 }, pol, null, 0).result, 'allow');
+});
+test('risk score is deterministic and within 0-100', () => {
+  const prices = Array.from({ length: 31 }, (_, i) => 0.06 + 0.001 * Math.sin(i)), volumes = Array.from({ length: 31 }, () => 1e8);
+  const a = computeRisk({ prices, volumes }), b = computeRisk({ prices, volumes });
+  assert.deepEqual(a, b); assert.ok(a.score >= 0 && a.score <= 100);
+});

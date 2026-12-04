@@ -35,7 +35,13 @@ export async function ensGate({ dep, tachiRpcGuardHash }) {
   try { res.tachiGuard = (await (tachiRpcGuardHash ? tachiRpcGuardHash() : tachiGuardHash(dep))).toLowerCase(); } catch (e) { res.tachiGuard = null; res.degraded = 'tachi-unreachable'; }
   const g = (await readTopic(dep.hederaTestnet.hcsTopic))[0];
   res.hcsGenesis = g ? JSON.parse(g.raw.toString()).policyHash.toLowerCase() : null;
-  const set = [res.ens, res.hederaGuard, res.hcsGenesis, ...(res.tachiGuard ? [res.tachiGuard] : [])].map((x) => x.toLowerCase());
-  const ok = set.every((x) => x === set[0]);
-  return { ok, reason: ok ? 'match' : 'mandate-mismatch', ...res };
+  return { ...compareSources(res), ...res };
+}
+// Pure comparison (unit-tested): every available source must carry the same policyHash. Tachi may be null (degraded).
+export function compareSources(res) {
+  const set = [res.ens, res.hederaGuard, res.hcsGenesis, ...(res.tachiGuard ? [res.tachiGuard] : [])];
+  if (set.some((x) => !x)) return { ok: false, reason: 'missing-source' };
+  const n = set.map((x) => x.toLowerCase());
+  const ok = n.every((x) => x === n[0]);
+  return { ok, reason: ok ? 'match' : 'mandate-mismatch' };
 }
