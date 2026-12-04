@@ -14,7 +14,8 @@ const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
 async function logRefusal(ctx, rec) {
   try { return await logToHCS(ctx, rec); } catch (e) {
     const reason = String(rec.reason || rec.gate?.reason || rec.event).slice(0, 60);
-    return await logToHCS(ctx, { decisionId: rec.decisionId, ts: rec.ts, agent: rec.agent, trigger: rec.trigger, event: rec.event, class: rec.class, reason, ...(rec.decisionHash ? { decisionHash: rec.decisionHash } : {}), truncated: true });
+    try { return await logToHCS(ctx, { decisionId: rec.decisionId, ts: rec.ts, agent: rec.agent, trigger: rec.trigger, event: rec.event, class: rec.class, reason, ...(rec.decisionHash ? { decisionHash: rec.decisionHash } : {}), truncated: true }); }
+    catch (e2) { console.error('REFUSAL NOT WRITTEN to HCS (' + rec.event + ': ' + reason + '): ' + String(e2.message).slice(0, 80)); process.exitCode = 1; return { seq: null, notWritten: true }; } // loud, non-zero, never an unhandled throw
   }
 }
 export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
@@ -27,7 +28,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     // Availability problems (RPC down, unreadable source) are logged as gate-refusal, not as a mandate mismatch, so an infrastructure hiccup never reads as an attack in the immutable log.
     const cls = classify(gate.reason);
     const recG = { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } };
-    let l; try { l = await logToHCS(ctx, recG); } catch (e) { l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: String(gate.reason).slice(0, 60) }, truncated: true }); }
+    const l = await logRefusal(ctx, recG);
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
@@ -70,9 +71,9 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const reasoningHash = sha(decision.reasoning);
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  let pre; try { pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null }); } catch (e) { const reason = 'attestation-not-logged: ' + String(e.message).slice(0, 80); let l = null; try { l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', decisionHash, gate: { reason } }); } catch {} return { status: 'refused', reason, hcs: l }; }
+  let pre; try { pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null, forced: (forceSend && sim.result === 'deny') ? true : undefined }); } catch (e) { const reason = 'attestation-not-logged: ' + String(e.message).slice(0, 80); let l = null; try { l = await logRefusal(ctx, { ...base, event: 'gate-refusal', class: 'availability', decisionHash, gate: { reason } }); } catch {} return { status: 'refused', reason, hcs: l }; }
   // The exact model text, so sha256(reasoning) can be checked against the attestation's reasoningHash. Never shortened; if it does not fit one HCS message the write is refused and only the hash stays.
-  let reasoningPublished = true; try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { reasoningPublished = false; console.log('reasoning-record not written:', String(e.message).slice(0, 80)); try { await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'reasoning-missing', reasoningHash, truncated: true }); } catch {} }
+  let reasoningPublished = true; try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { reasoningPublished = false; console.log('reasoning-record not written:', String(e.message).slice(0, 80)); try { await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'reasoning-missing', reasoningHash, reasoningPublished: false, truncated: true }); } catch {} }
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
@@ -90,12 +91,12 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   let post;
   try { post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, reasoningPublished, policy: { result, rule }, status, txHash, chain: 'hedera-testnet' }); }
   catch (e) {
-    try { post = await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'result', decisionHash, policy: { result, rule }, status: String(status).slice(0, 60), txHash, chain: 'hedera-testnet', truncated: true }); }
+    try { post = await logToHCS(ctx, { decisionId: base.decisionId, ts: base.ts, agent: base.agent, trigger: base.trigger, event: 'result', decisionHash, reasoningPublished, policy: { result, rule }, status: String(status).slice(0, 60), txHash, chain: 'hedera-testnet', truncated: true }); }
     catch (e2) { console.error('RESULT RECORD NOT WRITTEN to HCS (tx ' + txHash + ', status ' + status + '): ' + String(e2.message).slice(0, 80)); process.exitCode = 1; post = { seq: null }; }
   }
   // Each cycle the executor writes its own status record in ENS (allowed by Enhanced Access Control for this one key only). Best effort: it never blocks or fails a cycle.
   let ensStatus = null;
   if (!process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); ensStatus = await writeStatus({ label: 'executor', privateKey: keys.agent.privateKey, text: `${status}/${result} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { ensStatus = 'not-written: ' + String(e.shortMessage || e.message).slice(0, 60); } }
   if (analyst?.ok && !process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); await writeStatus({ label: 'risk', privateKey: keys.analyst.privateKey, text: `signed score ${analyst.score} for hcs ${post.seq} ${base.ts}` }); } catch {} }
-  return { status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source, ensStatus };
+  return { status: post.seq == null ? 'evidence-write-failed (' + status + ')' : status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source, ensStatus };
 }

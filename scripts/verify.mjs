@@ -12,7 +12,7 @@ for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e)
 let summary = { linked: 0, bad: 0, unverified: 0 }; // declared first: the ENS/EAC block below updates it
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
 let g;
-for (let attempt = 0; attempt < 2 && !g; attempt++) { try { g = await ensGate({ dep }); } catch (e) { g = null; if (attempt === 0) await new Promise((r) => setTimeout(r, 4000)); else { console.log('COULD NOT VERIFY (availability: the gate threw:', String(e.message).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); } }
+for (let attempt = 0; attempt < 2 && !g; attempt++) { try { g = await ensGate({ dep }); } catch (e) { g = null; if (attempt === 0) await new Promise((r) => setTimeout(r, 4000)); else if (EVIDENCE_ONLY) { g = { ok: false, reason: 'gate-error: ' + String(e.message).slice(0, 100) }; } else { console.log('COULD NOT VERIFY (availability: the gate threw:', String(e.message).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); } }
   if (g && !g.ok && /^(ens-unreachable|policy-events-unreadable|missing-source|gate-error)/.test(String(g.reason)) && attempt === 0) { await new Promise((r) => setTimeout(r, 4000)); g = null; } }
 if (!g.ok && classify(g.reason).class !== 'tamper') { if (!EVIDENCE_ONLY) { console.log('COULD NOT VERIFY (' + classify(g.reason).class + ': ' + g.reason + '). Retry in a minute; this is not evidence of tampering. (npm run verify -- --evidence-only checks the recorded evidence without the live gate.)'); process.exit(2); } g.liveUnavailable = true; console.log('LIVE GATE RE-READ UNAVAILABLE (' + g.reason + '): --evidence-only, the recorded evidence is still verified below.'); }
 console.log('ENS reign-agent.eth policyHash :', g.ens);
@@ -58,7 +58,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
     const fl = await readFleet(), acc = await rootAccounts();
     for (const x of fl) console.log('ENS fleet', x.name.padEnd(26), x.role.padEnd(15), x.addr, '| consent proof:', x.consent ? 'valid' : 'MISSING/INVALID', '| status:', x.status);
     console.log('ENS reign-agent.eth lists', acc.length, 'accounts on Hedera testnet (chain 296):', acc.map((a) => a.account.slice(0, 8) + (a.consent ? ' proven' : ' UNPROVEN')).join(', '));
-    const keysPath = process.env.KEYS; if (!(keysPath && fs.existsSync(keysPath))) { globalThis.__eacUnchecked = true; console.log('EAC checks skipped: set KEYS=<key file> to prove the write blocks (they need the agent key)'); } if (keysPath && fs.existsSync(keysPath)) { const k = JSON.parse(fs.readFileSync(keysPath, 'utf8')); const eacA = await mandateWriteBlocked(k.agent.privateKey), eacB = await crossNameWriteBlocked(k.agent.privateKey); console.log('EAC: agent key blocked from writing the mandate record:', eacA, '| executor key blocked from writing risk.reign-agent.eth status:', eacB); for (const v of [eacA, eacB]) { if (v === false) { summary.bad++; console.log('EAC check FAILED: a write that must be blocked was not blocked'); } else if (v !== true) { summary.unverified++; console.log('EAC check unproven (could not establish the block):', String(v)); } } }
+    const keysPath = process.env.KEYS; if (!(keysPath && fs.existsSync(keysPath))) { globalThis.__eacUnchecked = true; console.log('EAC checks skipped: set KEYS=<key file> to prove the write blocks (they need the agent key)'); } if (keysPath && fs.existsSync(keysPath)) { const k = JSON.parse(fs.readFileSync(keysPath, 'utf8')); const eacA = await mandateWriteBlocked(k.agent.privateKey), eacB = await crossNameWriteBlocked(k.agent.privateKey); globalThis.__eacRan = true; console.log('EAC: agent key blocked from writing the mandate record:', eacA, '| executor key blocked from writing risk.reign-agent.eth status:', eacB); for (const v of [eacA, eacB]) { if (v === false) { summary.bad++; console.log('EAC check FAILED: a write that must be blocked was not blocked'); } else if (v !== true) { summary.unverified++; console.log('EAC check unproven (could not establish the block):', String(v)); } } }
     { // ERC-8004: the Identity Registry token for this agent must be owned by the executor address ENS lists, and point at the registration file
       const { createPublicClient, http, parseAbi } = await import('viem'); const { sepolia } = await import('viem/chains');
       const pubc = createPublicClient({ chain: sepolia, transport: http('https://ethereum-sepolia-rpc.publicnode.com') });
@@ -70,7 +70,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
       console.log('ERC-8004 (Sepolia Identity Registry, agentId 11575): owner', own, own.toLowerCase() === String(ex?.addr).toLowerCase() ? '= executor.reign-agent.eth address' : 'DIFFERS from the ENS executor address', '| tokenURI', uri, globalThis.__idBad ? '| MISMATCH' : '| matches registration file');
     }
     if (fl.some((x) => !x.consent) || acc.some((a) => !a.consent)) { console.log('ENS fleet consent proofs do not all verify'); process.exit(1); }
-  } catch (e) { console.log('ENS fleet NOT VERIFIED (read failed):', String(e.message).slice(0, 80)); globalThis.__identityUnchecked = true; }
+  } catch (e) { console.log('ENS fleet NOT VERIFIED (read failed):', String(e.message).slice(0, 80)); globalThis.__identityUnchecked = true; globalThis.__eacUnchecked = globalThis.__eacUnchecked || !globalThis.__eacRan; }
 }
 // Link each executed tx to its HCS attestation. Per executed result message:
 //  1. an attestation with the SAME decisionHash and a LOWER sequence number exists,
@@ -205,7 +205,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   console.log('SUMMARY degraded:', g.degraded || (g.stale ? 'ens-cache' : 'none'));
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
-  if (summary.bad) process.exit(1);
+  if (summary.bad) { console.log('RESULT evidence (HCS chain, tx links, risk replay): BROKEN (see the lines above)'); process.exit(1); }
   if (EVIDENCE_ONLY && g.liveUnavailable) console.log('NOTE: live gate NOT re-read (--evidence-only was requested); exit code reflects the recorded evidence only, not a full pass.');
   if (g.ok && c.ok && (summary.unverified || globalThis.__inflight || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }

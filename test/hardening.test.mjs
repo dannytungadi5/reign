@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { revertedOrUnproven } from '../agent/src/ensfleet.mjs';
-test('EAC proof: a contract revert counts as blocked', () => {
-  assert.equal(revertedOrUnproven({ walk: (f) => (f({ name: 'ContractFunctionRevertedError' }) ? { name: 'ContractFunctionRevertedError' } : null), message: 'x' }), true);
-  assert.equal(revertedOrUnproven({ message: 'execution reverted: AccessControl' }), true);
+test('EAC proof: only the exact denial selector counts as blocked', () => {
+  assert.equal(revertedOrUnproven({ walk: (f) => (f({ name: 'ContractFunctionRevertedError' }) ? { name: 'ContractFunctionRevertedError', raw: '0x4b27a133' + '00'.repeat(64) } : null), message: 'x' }), true);
+  assert.notEqual(revertedOrUnproven({ message: 'execution reverted: AccessControl' }), true); // a generic revert text is not proof any more
 });
 test('EAC proof: a network failure is unproven, never a pass', () => {
   assert.equal(revertedOrUnproven({ message: 'HTTP request failed. fetch failed' }), 'unproven');
@@ -60,4 +60,12 @@ test('checkAnalyst rejects a signed score about different data', async () => {
   const att = { payload, signature: await w.signMessage(payload), score: 40, components: { vol: 1, liq: 1, mom: 1 } };
   assert.equal((await checkAnalyst({ att, execRisk: { score: 41 }, ensAddress: w.address, dataAt: 'T1' })).ok, true);
   assert.match((await checkAnalyst({ att, execRisk: { score: 41 }, ensAddress: w.address, dataAt: 'T2' })).reason, /^analyst-data-mismatch/);
+});
+test('EAC proof only accepts the exact denial selector; any other failure stays unproven', async () => {
+  const { revertedOrUnproven, EAC_DENIED_SELECTOR } = await import('../agent/src/ensfleet.mjs');
+  const mk = (raw) => ({ walk: (f) => (f({ name: 'ContractFunctionRevertedError' }) ? { name: 'ContractFunctionRevertedError', raw } : null), message: 'x' });
+  assert.equal(revertedOrUnproven(mk(EAC_DENIED_SELECTOR + '00'.repeat(64))), true);
+  assert.match(String(revertedOrUnproven(mk('0xdeadbeef'))), /^unproven/);
+  assert.match(String(revertedOrUnproven({ walk: () => null, message: 'HTTP request failed: timeout' })), /^unproven/);
+  assert.match(String(revertedOrUnproven(new Error('execution reverted'))), /^unproven/);
 });

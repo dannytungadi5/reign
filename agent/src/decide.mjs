@@ -19,7 +19,7 @@ export async function decide(risk, policy, portfolio) {
     if (!r.ok) throw new Error('llm http ' + r.status);
     const j = await r.json();
     const txt = j.choices[0].message.content; const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
-    if (typeof o.toB !== 'boolean' || !Number.isInteger(o.amount) || o.amount < 0) throw new Error('llm bad shape');
+    if (typeof o.toB !== 'boolean' || !Number.isSafeInteger(o.amount) || o.amount < 0) throw new Error('llm bad shape');
     return { toB: o.toB, amount: o.amount, reasoning: capBytes(String(o.reasoning || ''), 400), model: String(j.model || LLM_MODEL).replace(/[^\w.:\/-]/g, '').slice(0, 60) + '@temp0', modelRequested: LLM_MODEL };
   } catch (e) {
     console.warn('[LLM FAILED -> rule-fallback]', e.message);

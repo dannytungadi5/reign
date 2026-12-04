@@ -58,10 +58,15 @@ export async function writeStatus({ label, privateKey, text }) {
   return hash;
 }
 // A blocked write counts only when the node answered with a contract revert. A network or RPC failure is 'unproven', never a pass.
+// The EAC denial is a custom error with this selector (observed live on the Sepolia resolver: selector 0x4b27a133, args (bytes32 node, address account)). Only that exact revert proves the block; any other revert (wrong ABI, bad name, paused resolver) or a network failure stays 'unproven'.
+export const EAC_DENIED_SELECTOR = '0x4b27a133';
 export function revertedOrUnproven(e) {
   const walked = typeof e?.walk === 'function' ? e.walk((x) => x?.name === 'ContractFunctionRevertedError') : null;
-  if (walked) return true;
-  return /reverted|execution reverted|AccessControl|Unauthorized/i.test(String(e?.shortMessage || e?.message)) && !/HTTP request failed|fetch failed|timeout|ECONN|ENOTFOUND/i.test(String(e?.message)) ? true : 'unproven';
+  const raw = String(walked?.raw ?? walked?.data?.raw ?? '').toLowerCase();
+  const text = String(e?.shortMessage || '') + ' ' + String(e?.message || '');
+  if (raw.startsWith(EAC_DENIED_SELECTOR)) return true;
+  if (!walked && new RegExp(EAC_DENIED_SELECTOR, 'i').test(text) && !/HTTP request failed|fetch failed|timeout|ECONN|ENOTFOUND/i.test(text)) return true;
+  return 'unproven' + (raw ? ' (reverted with a different error ' + raw.slice(0, 10) + ')' : '');
 }
 
 // Proof that EAC holds: the same agent key must NOT be able to write a mandate record.

@@ -22,7 +22,8 @@
     "preflight": "npm test && npm run test:agent && npm run test:mcp && npm run verify && npm run watch:policy && npm run verify:bytecode && node scripts/health.mjs",
     "test:agent": "node --test test/gate.test.mjs test/quorum.test.mjs test/hardening.test.mjs",
     "test:mcp": "node --test test/mcp-hardening.test.mjs",
-  "test:failover": "node --test test/failover.test.mjs",
+    "test:dashboard": "node --test test/dashboard-smoke.test.mjs",
+    "test:failover": "node --test test/failover.test.mjs",
     "attack:tachi": "node scripts/attack-tachi.mjs",
     "attack:hedera": "node scripts/attack-scenes.mjs",
     "demo:mismatch": "node scripts/demo-mismatch.mjs",
@@ -33,6 +34,7 @@
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
     "hardhat": "^2.30.0",
+    "puppeteer-core": "^26.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.6.3"
   },
