@@ -46,6 +46,7 @@ try {
   const client = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
   const me = evmAddressFromPubKey(pubKey);
   const vtx = (await client.getAddressVtxos(pubKey)).vtxos.filter((x) => !x.spent && !x.locked).sort((a, b) => Number(BigInt(b.amount) - BigInt(a.amount)))[0];
+  if (!vtx) throw new Error('no spendable VTXOs on the agent address');
   const data = encodeFunctionData({ abi: parseAbi(['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)']), functionName: 'proposeAndExecute', args: [target, BigInt(amount), toB, BigInt(risk.score), decisionHash] }).slice(2);
   let gasLimit = 200000n;
   if (sim.result === 'allow') { const est = await client.evmCall({ from: me, to: T.guard, data }); gasLimit = BigInt(Math.ceil(Number(est.gas_used) * 1.3)); }
@@ -66,8 +67,9 @@ try {
   const hash = '0x' + (await evmTxHash(signed)).replace(/^0x/, '');
   let rc = null; for (let i = 0; i < 8 && !rc; i++) { await new Promise((r) => setTimeout(r, 5000)); try { rc = await client.getEvmReceipt(hash); } catch {} }
   const executed = rc?.status === 1;
+  const receiptUnknown = !rc;
   console.log('tachi tx', hash, 'status', rc?.status, 'gas', rc?.gas_used, 'fee', rc?.fee_sats, rc?.error ? 'ERR ' + rc.error : '');
-  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : 'reverted-onchain', txHash: hash, chain: 'tachi-signet' });
+  const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : (receiptUnknown ? 'receipt-unknown' : 'reverted-onchain'), txHash: hash, chain: 'tachi-signet' });
   console.log('result logged: HCS seq', post.seq, '| expected', sim.result, '| got', executed ? 'allow' : 'deny');
   if (executed !== (sim.result === 'allow')) process.exitCode = 1;
   try { const { writeStatus } = await import('../agent/src/ensfleet.mjs'); await writeStatus({ label: 'tachi', privateKey: keys.agent.privateKey, text: `${executed ? 'executed' : 'denied'} ${sim.rule} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { console.log('ENS status not written:', String(e.shortMessage || e.message).slice(0, 60)); }

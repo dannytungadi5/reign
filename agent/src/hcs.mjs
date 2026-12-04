@@ -40,7 +40,7 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
     if (!prev) throw new Error('HCS topic has no messages (no genesis); refusing to write');
     let msg = JSON.stringify({ ...body, prevHash: sha(prev.raw) });
     // One HCS message must stay a single chunk (the prevHash chain assumes one mirror message per write): shorten free text if needed, else refuse.
-    if (Buffer.byteLength(msg) > 1000 && body.event !== 'reasoning-record') { const cut = (v) => (typeof v === 'string' && v.length > 80 ? v.slice(0, 80) + '...' : v); msg = JSON.stringify({ ...body, reason: cut(body.reason), reasoning: cut(body.reasoning), prevHash: sha(prev.raw) }); }
+    if (Buffer.byteLength(msg) > 1000 && body.event !== 'reasoning-record') { const cut = (v) => (typeof v === 'string' && v.length > 80 ? v.slice(0, 80) + '...' : v); msg = JSON.stringify({ ...body, reason: cut(body.reason), reasoning: cut(body.reasoning), ...(body.gate ? { gate: { ...body.gate, reason: cut(body.gate.reason), limitDiffs: Array.isArray(body.gate.limitDiffs) ? body.gate.limitDiffs.slice(0, 4) : body.gate.limitDiffs } } : {}), prevHash: sha(prev.raw) }); }
     if (Buffer.byteLength(msg) > 1024) throw new Error('HCS message would exceed one 1 KB chunk (' + Buffer.byteLength(msg) + ' bytes); refusing so the hash chain stays single-chunk');
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
     const client = Client.forTestnet().setOperator(accountId, key);

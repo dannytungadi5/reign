@@ -62,7 +62,7 @@ export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
     }
     if (err) throw err;
     lastGood = res.ens; lastGoodAt = Date.now();
-  } catch (e) { if (lastGood && Date.now() - lastGoodAt < STALE_ENS_MAX_MS) { res.ens = lastGood; res.stale = true; } else return { ok: false, reason: 'ens-unreachable', ...res }; }
+  } catch (e) { if (process.env.ALLOW_STALE_ENS === '1' && lastGood && Date.now() - lastGoodAt < STALE_ENS_MAX_MS) { res.ens = lastGood; res.stale = true; } else return { ok: false, reason: 'ens-unreachable', ...res }; }
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   // Hedera guard hash from two independent paths: Hashio JSON-RPC and the mirror node contract call. They must agree.
   const hq = reconcile(await askAll([
@@ -83,11 +83,18 @@ export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
   if (!cmp.ok) return { ...cmp, ...res };
   // limits: the hash alone does not cover setPolicy(sameHash, newCaps), so compare the caps themselves.
   // Each Hedera read tries Hashio first and falls back to the mirror node, so one dead endpoint does not stop the cycle.
+  // Both paths are asked; if both answer and differ the cycle refuses (hedera-rpc-disagree). One path alone is accepted and marked degraded.
   const hview = async (data) => {
-    try { return await hp.call({ to: dep.hederaTestnet.guard, data }); } catch {}
-    const j = await (await fetch(MIRROR + '/api/v1/contracts/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: dep.hederaTestnet.guard, data }), signal: AbortSignal.timeout(15000) })).json();
-    if (!/^0x[0-9a-f]{64}$/i.test(j.result || '')) throw new Error('Hedera limits unreadable on both Hashio and the mirror node');
-    return j.result;
+    const [a, b] = await Promise.allSettled([
+      hp.call({ to: dep.hederaTestnet.guard, data }),
+      (async () => { const j = await (await fetch(MIRROR + '/api/v1/contracts/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: dep.hederaTestnet.guard, data }), signal: AbortSignal.timeout(15000) })).json(); if (!/^0x[0-9a-f]{64}$/i.test(j.result || '')) throw new Error('bad mirror result'); return j.result; })(),
+    ]);
+    const va = a.status === 'fulfilled' && /^0x[0-9a-f]{64}$/i.test(a.value || '') ? a.value.toLowerCase() : null;
+    const vb = b.status === 'fulfilled' ? b.value.toLowerCase() : null;
+    if (va && vb && va !== vb) throw new Error('hedera-rpc-disagree (limits)');
+    if (!va && !vb) throw new Error('Hedera limits unreadable on both Hashio and the mirror node');
+    if (!va || !vb) res.degraded = [res.degraded, 'hedera-limits-single-path'].filter((x, i, arr) => x && arr.indexOf(x) === i).join(',');
+    return va || vb;
   };
   const hu = async (sig) => BigInt(await hview(ethers.id(sig).slice(0, 10)));
   res.vaultAllowed = (await hview(ethers.id('allowedTargets(address)').slice(0, 10) + dep.hederaTestnet.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== '0x' + '00'.repeat(32);

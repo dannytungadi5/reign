@@ -2,7 +2,7 @@
 
 **The mandate reigns. The agent is reined in.**
 
-This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
+Only the guard contracts enforce anything. ENS and the HCS log are checks the agent runs and evidence anyone can re-run; HCS is written by the agent key. This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
 
 Last green run: `evidence/verify-20261204.txt`. **Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
 
@@ -51,7 +51,7 @@ every cycle:
                real mismatch -> refuse, log "mandate-mismatch" (class tamper) to HCS
                unreadable source or two RPCs disagree -> refuse, log "gate-refusal" (class availability / inconsistent)
                only an unreachable Tachi guard runs degraded (logged); REIGN_REQUIRE_TACHI=1 refuses instead
-               ENS read via 2 Sepolia RPCs (must agree); all down -> 3 retries, then last-known-good (max 15 min) with a stale flag
+               ENS read via 2 Sepolia RPCs (must agree); all down -> 3 retries, then the cycle refuses (a cached value is used only when ALLOW_STALE_ENS=1 is set, never by default)
   data         CoinGecko (cached, refuses to act on stale data)
   risk         0.40 volatility + 0.30 liquidity + 0.30 momentum, 0-100 (agent/src/risk.mjs)
   decision     LLM sizes the move inside the cap (temperature 0, model name logged);
@@ -80,9 +80,9 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 
 ## Tests
 
-- `npm test`: 14 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
+- `npm test`: 20 contract tests (14 for the deployed v1 guard and mock vault, 6 for the unused v2 research contract). The v1 tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
 - `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
-- `npm run test:agent`: 27 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:agent`: 30 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 
 ## Attack scenes
 
@@ -109,7 +109,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
   - **Enhanced Access Control.** Each fleet key can write exactly one record, its own `reign.status`, on its own name; the same key is rejected on any other name and on the mandate records (`npm run verify` with `KEYS` set proves the mandate write is blocked). The executor writes `reign.status` after every cycle (tx hash in `evidence/ens-fleet.json`), so the record is live data, not a constant.
   - **Accounts with consent (ENSIP-28).** `reign-agent.eth` lists its two Hedera accounts (`accounts[296]`) and each has an EIP-712 consent proof signed by that account's key; `npm run verify` recovers the signers. The consent struct is implemented from the draft text as `Consent(bytes32 node, uint256 accountChainId, address account, uint256 expiresAt)`, domain `ENS Name Owned Accounts` v1 on Sepolia; the published draft page lost its struct listing, so this layout is our reading of it.
   - **Payment preference (ENSIP-31).** `payment-preference` lists native HBAR on Hedera testnet, then Sepolia ETH, as ERC-7930 chain identifiers.
-  - **Two agents coordinating.** `risk.reign-agent.eth` is a second agent with its own key. Each cycle it scores the same data independently and signs the score (an `analyst-attestation` message on HCS). The executor refuses to attest or send unless the signature recovers to the address ENS lists for `risk.reign-agent.eth` and its own score is within 2 points; the attestation then points to the analyst message by sequence number. `npm run verify` re-checks every analyst message against ENS. Honest limit: both keys run in one process on the same machine, so this separates keys and names, not trust domains, and the guard contract does not know the analyst (the check is off-chain).
+  - **Two agents coordinating.** `risk.reign-agent.eth` is a second agent with its own key. Each cycle it scores the same data with the same deterministic function and signs the score with its own key (a second key, not an independent model) (an `analyst-attestation` message on HCS). The executor refuses to attest or send unless the signature recovers to the address ENS lists for `risk.reign-agent.eth` and its own score is within 2 points; the attestation then points to the analyst message by sequence number. `npm run verify` re-checks every analyst message against ENS. Honest limit: both keys run in one process on the same machine, so this separates keys and names, not trust domains, and the guard contract does not know the analyst (the check is off-chain).
   - Not done: Mainnet registration (Sepolia only).
 - **Hedera, "Smartest DeFi Agent"**: an AI agent decides and executes vault rebalances on Hedera testnet through the guard. Limits first: the vault is a mock and rebalancing moves accounting units (see Honest limits). Extras covered: live data (CoinGecko), guardrails (onchain spending limits, allowlist, risk threshold), decision audit trail on HCS (hash-chained, attested before execution). How decisions are made: see "How it works" and `agent/src/`.
   - **Why most logged Hedera cycles are holds.** As of HCS seq 37, the Hedera results are 10 holds and 3 executed actions. The holds come from the first, more conservative prompt (the model held at risk 35 citing a drawdown flag) and, after the smart-DCA prompt, from the daily budget: with a 2,500,000 unit daily cap and tranches up to 1,000,000, the third cycle in a window finds the budget used and the model says so in its reasoning. Holds are real decisions and are logged the same way as actions.
@@ -124,6 +124,12 @@ The agent is also registered in the ERC-8004 Identity Registry on Ethereum Sepol
 - The daily cap is a fixed 24h window anchored at the first action after the previous window expires, not a sliding window. Spending can reach 2x `maxPerDay` across a window boundary. `specs/policy.json` calls it `rolling`; that label is part of the hashed file and was not changed. The comments in `PolicyGuard.sol` that say "rolling" or that `decisionHash` "binds" the score were written before deployment and are kept so the source still compiles to the deployed bytecode. Read them as: fixed window, and the hash is an attestation that is publicly detectable, not verified by the contract.
 - `setPolicy` is instant and single-key (no timelock or multisig). The agent compares both guards' limits and the policy hash every cycle, so a silent change makes the agent refuse; that is detection by the agent, not prevention by the contract. `setPolicy` can also be given inconsistent values (for example a per-action cap above the daily cap). `setTarget` emits no event. `MockVault.setGuard` can be called by anyone until it is set once; both deployments set it in the same script run.
 - The agent's HCS topic uses the agent key as submit key, so HCS is evidence independent of the admin, not of the agent. ENS and the guards are the sources the agent cannot rewrite.
+- The risk analyst is optional: without a second key the cycle runs single-key and the attestation says `analystMode: none-configured`. It checks the same data with the same function, so it catches a bug or a wrong key, not a bad data source.
+- Policy-change events (`setPolicy`) are watched on Hedera only; on Tachi the cycle relies on the live hash and limit reads.
+- On Tachi, unreadable limits mark the cycle degraded; on Hedera they refuse. The onchain guard enforces the limits either way.
+- The LLM endpoint is a third party. It only sizes the move; the caps, the deterministic fallback and the guard bound what it can do, and the model name is logged with every attestation.
+- The mock vault accepts HBAR but has no withdraw function (deposits are one way), and the guards have no key rotation: a leaked agent key means redeploying. Both are v1 limits we did not change after deployment.
+- Guard v2 (`specs/guard-v2.md`) is a parallel research contract on Tachi Signet, not part of the claims above.
 - Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time per machine is enforced with an owner-checked lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
 - The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change.
 - Three risk numbers, one mandate: 70 is the enforced circuit breaker (in the hashed policy and onchain). The model prompt holds above 60 and the rule fallback flips direction at 45; those are off-chain strategy bands, not part of the mandate.

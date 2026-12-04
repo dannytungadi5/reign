@@ -64,7 +64,9 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
       const a8 = parseAbi(['function ownerOf(uint256) view returns (address)', 'function tokenURI(uint256) view returns (string)']), R8 = '0x8004A818BFB912233c491871b3d84c89A494BD9e';
       const own = await pubc.readContract({ address: R8, abi: a8, functionName: 'ownerOf', args: [11575n] }), uri = await pubc.readContract({ address: R8, abi: a8, functionName: 'tokenURI', args: [11575n] });
       const ex = fl.find((x) => x.name.startsWith('executor.'));
-      console.log('ERC-8004 (Sepolia Identity Registry, agentId 11575): owner', own, own.toLowerCase() === String(ex?.addr).toLowerCase() ? '= executor.reign-agent.eth address' : 'DIFFERS from the ENS executor address', '| tokenURI', uri);
+      const EXPECT_URI = 'https://dannytungadi5.github.io/reign/dashboard/agent-registration.json';
+      if (own.toLowerCase() !== String(ex?.addr).toLowerCase()) globalThis.__idBad = 'owner differs from the ENS executor address'; else if (uri !== EXPECT_URI) globalThis.__idBad = 'tokenURI differs from the registration file URL';
+      console.log('ERC-8004 (Sepolia Identity Registry, agentId 11575): owner', own, own.toLowerCase() === String(ex?.addr).toLowerCase() ? '= executor.reign-agent.eth address' : 'DIFFERS from the ENS executor address', '| tokenURI', uri, globalThis.__idBad ? '| MISMATCH' : '| matches registration file');
     }
     if (fl.some((x) => !x.consent) || acc.some((a) => !a.consent)) { console.log('ENS fleet consent proofs do not all verify'); process.exit(1); }
   } catch (e) { console.log('ENS fleet NOT VERIFIED (read failed):', String(e.message).slice(0, 80)); globalThis.__identityUnchecked = true; }
@@ -133,7 +135,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
           const re = sha(JSON.stringify({ target: att.action.target, toB: att.action.toB, amount: Number(att.action.amount), risk: att.risk.score, reasoningHash: att.reasoningHash }));
           if (re !== m.decisionHash) why.push('decisionHash does not recompute');
         }
-        let rc = null; try { rc = await tc.getEvmReceipt(m.txHash); } catch {}
+        let rc = null; for (let k = 0; k < 4 && !rc; k++) { try { rc = await tc.getEvmReceipt(m.txHash); } catch {} if (!rc) await new Promise((r) => setTimeout(r, 1500 * (k + 1))); }
         if (!rc) { notV++; console.log('Tachi tx NOT VERIFIED (no receipt):', m.txHash); continue; }
         const executed = rc.status === 1;
         if (executed !== (m.policy?.result === 'allow')) why.push('receipt status differs from the logged verdict');
@@ -182,9 +184,11 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   const checked = ['ENS policyHash', 'Hedera guard hash', 'HCS genesis', 'local policy.json', 'Hedera limits + vault allowlisted', 'HCS chain', 'tx-to-attestation links'];
   const notChecked = [];
   let tachiAllow = null;
-  if (g.tachiGuard) { try { const { TachiClient } = await import('@tachibtc/tachi-sdk-ts'); const tc = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' }); const r = await tc.evmCall({ from: dep.hederaTestnet.evmAddress.toLowerCase(), to: dep.tachiSignet.guard, data: ethers.id('allowedTargets(address)').slice(2, 10) + dep.tachiSignet.vault.toLowerCase().replace('0x', '').padStart(64, '0') }); tachiAllow = /1$/.test(String(r?.return_data ?? '')); console.log('Tachi vault allowlisted on the Tachi guard:', tachiAllow); } catch { tachiAllow = null; } }
+  if (g.tachiGuard) { try { const { TachiClient } = await import('@tachibtc/tachi-sdk-ts'); const tc = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' }); const r = await tc.evmCall({ from: dep.hederaTestnet.evmAddress.toLowerCase(), to: dep.tachiSignet.guard, data: ethers.id('allowedTargets(address)').slice(2, 10) + dep.tachiSignet.vault.toLowerCase().replace('0x', '').padStart(64, '0') }); const rd = String(r?.return_data ?? ''); tachiAllow = /^(0x)?[0-9a-f]{64}$/i.test(rd) ? /1$/.test(rd) : null; console.log('Tachi vault allowlisted on the Tachi guard:', tachiAllow); } catch { tachiAllow = null; } }
   if (!g.tachiGuard) notChecked.push('Tachi guard (unreachable)'); else checked.push('Tachi guard hash' + (g.tachiLimits ? ' + limits' : ''));
   if (g.tachiGuard && !g.tachiLimits) notChecked.push('Tachi limits');
+  if (g.tachiGuard && tachiAllow === false) { console.log('Tachi vault is NOT allowlisted on the Tachi guard'); summary.bad++; }
+  if (globalThis.__idBad) { console.log('ERC-8004 identity check FAILED:', globalThis.__idBad); summary.bad++; }
   if (g.tachiGuard && tachiAllow === null) notChecked.push('Tachi allowlist (allowedTargets)'); else if (g.tachiGuard) checked.push('Tachi allowlist (specific vault only)');
   if (globalThis.__tachiLinksUnchecked) notChecked.push('Tachi attestation links (read failed)');
   if (globalThis.__identityUnchecked) notChecked.push('ENS identity records (read failed)');

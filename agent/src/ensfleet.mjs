@@ -57,16 +57,23 @@ export async function writeStatus({ label, privateKey, text }) {
   await pub.waitForTransactionReceipt({ hash, timeout: 60000 });
   return hash;
 }
+// A blocked write counts only when the node answered with a contract revert. A network or RPC failure is 'unproven', never a pass.
+export function revertedOrUnproven(e) {
+  const walked = typeof e?.walk === 'function' ? e.walk((x) => x?.name === 'ContractFunctionRevertedError') : null;
+  if (walked) return true;
+  return /reverted|execution reverted|AccessControl|Unauthorized/i.test(String(e?.shortMessage || e?.message)) && !/HTTP request failed|fetch failed|timeout|ECONN|ENOTFOUND/i.test(String(e?.message)) ? true : 'unproven';
+}
+
 // Proof that EAC holds: the same agent key must NOT be able to write a mandate record.
 export async function mandateWriteBlocked(privateKey) {
   const acct = privateKeyToAccount(privateKey);
   const pub = createPublicClient({ chain: sepolia, transport: http(RPCS[0]) });
-  try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(ROOT), 'reign.policyHash', '0x' + '00'.repeat(32)], account: acct }); return false; } catch { return true; }
+  try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(ROOT), 'reign.policyHash', '0x' + '00'.repeat(32)], account: acct }); return false; } catch (e) { return revertedOrUnproven(e); }
 }
 
 // Proof that EAC is per name: the executor key must NOT be able to write another fleet name's status (here the risk analyst's).
 export async function crossNameWriteBlocked(privateKey) {
   const acct = privateKeyToAccount(privateKey);
   const pub = createPublicClient({ chain: sepolia, transport: http(RPCS[0]) });
-  try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(`risk.${ROOT}`), 'reign.status', 'x'], account: acct }); return false; } catch { return true; }
+  try { await pub.simulateContract({ address: RESOLVER, abi, functionName: 'setText', args: [namehash(`risk.${ROOT}`), 'reign.status', 'x'], account: acct }); return false; } catch (e) { return revertedOrUnproven(e); }
 }

@@ -62,7 +62,7 @@ One secp256k1 key. Its Ethereum address is `0xC3505824...768c`. The Tachi EVM ad
 |---|---|---|---|
 | admin | `0xD29796E7...f4B8` (Hedera guard `admin()`) | `setPolicy`, `setTarget`, `setPaused` | Call the vault directly |
 | agent | `0xC3505824...768c` (guard `agent()`, HCS submit key, Tachi identity) | `proposeAndExecute` inside the caps, write HCS messages | Change policy, call the vault, change the allowlist |
-| ENS name owner | `reign-agent.eth` (ENSv2 Sepolia ETHRegistry `ownerOf`) is owned by the admin key `0xD29796E7...f4B8`, checked onchain 2026-12-04 | Change the ENS records (hash, `agent-context`) | Move funds; the agent key does not own the name |
+| ENS name owner | The records of `reign-agent.eth` can be changed by the admin key `0xD29796E7...f4B8` (the guard `admin()`); the agent key is proven unable to write the mandate record (Enhanced Access Control check in `npm run verify` with KEYS). We do not claim a registry `ownerOf` lookup | Change the ENS records (hash, `agent-context`) | Move funds; the agent key does not own the name |
 | anyone | | Read everything; call `MockVault.setGuard` only until it is set once | Act as agent or admin |
 
 `npm run verify` prints `admin()` and `agent()` and says whether they are different keys.

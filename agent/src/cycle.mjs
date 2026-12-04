@@ -42,10 +42,17 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
   const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)'], wallet);
   const vault = new ethers.Contract(H.vault, ['function balStrategyA() view returns (uint256)', 'function balStrategyB() view returns (uint256)'], provider);
-  const portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
-  // The guard only zeroes spentToday inside proposeAndExecute once the 24h window is over, so a stale stored value must be treated as 0 or the agent would never send the tx that resets it.
-  const storedSpent = BigInt(await guard.spentToday());
-  const spent = effectiveSpent(storedSpent, await guard.lastReset(), (await provider.getBlock('latest')).timestamp); // chain time, like the guard
+  // Reads after the analyst step: an RPC failure here must leave a log line, not just an orphaned analyst attestation.
+  let portfolio, storedSpent, spent;
+  try {
+    portfolio = { A: String(await vault.balStrategyA()), B: String(await vault.balStrategyB()) };
+    // The guard only zeroes spentToday inside proposeAndExecute once the 24h window is over, so a stale stored value must be treated as 0 or the agent would never send the tx that resets it.
+    storedSpent = BigInt(await guard.spentToday());
+    spent = effectiveSpent(storedSpent, await guard.lastReset(), (await provider.getBlock('latest')).timestamp); // chain time, like the guard
+  } catch (e) {
+    const l = await logToHCS(ctx, { ...base, event: 'gate-refusal', class: 'availability', gate: { reason: 'post-analyst-read-failed: ' + String(e.shortMessage || e.message).slice(0, 120) } });
+    return { status: 'refused', reason: 'post-analyst-read-failed', hcs: l };
+  }
   const windowExpired = spent !== storedSpent;
   const decision = await decide(risk, { ...policy, spentToday: Number(spent) }, portfolio);
   // The LLM amount is clamped to the source leg like the rule fallback (a larger request would only revert).
@@ -54,7 +61,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const reasoningHash = sha(decision.reasoning);
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, analystMode: keys.analyst ? 'second-key-same-function' : 'none-configured', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
   // The exact model text, so sha256(reasoning) can be checked against the attestation's reasoningHash. Never shortened; if it does not fit one HCS message the write is refused and only the hash stays.
   try { await logToHCS(ctx, { ...base, event: 'reasoning-record', reasoning: decision.reasoning, reasoningHash }); } catch (e) { console.log('reasoning-record not written:', String(e.message).slice(0, 80)); }
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';

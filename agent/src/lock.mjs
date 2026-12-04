@@ -9,7 +9,7 @@ export const LOCK = process.env.REIGN_LOCK || path.join(os.tmpdir(), 'reign-cycl
 export function acquire() {
   const token = randomUUID() + ':' + process.pid;
   try {
-    if (fs.existsSync(LOCK) && Date.now() - fs.statSync(LOCK).mtimeMs > 45 * 60 * 1000) fs.unlinkSync(LOCK);
+    if (fs.existsSync(LOCK) && Date.now() - fs.statSync(LOCK).mtimeMs > 45 * 60 * 1000) try { fs.unlinkSync(LOCK); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     fs.writeFileSync(LOCK, token, { flag: 'wx' });
     return token;
   } catch (e) { if (e.code === 'EEXIST') return null; throw e; } // only EEXIST means busy; any other error is a real failure and must be loud
