@@ -16,4 +16,4 @@ test('a hung path times out instead of deadlocking', async () => {
 test('policy watch: only the constructor event is fine', () => assert.equal(judge([{ name: 'PolicyChanged', args: ['0x0', H] }], H).ok, true));
 test('policy watch: a second PolicyChanged alerts', () => assert.equal(judge([{ name: 'PolicyChanged', args: ['0x0', H] }, { name: 'PolicyChanged', args: [H, H] }], H).reason, 'policy-changed-after-deploy'));
 test('policy watch: event hash differs from file alerts', () => assert.equal(judge([{ name: 'PolicyChanged', args: ['0x0', H] }], '0x' + 'cd'.repeat(32)).reason, 'policy-event-hash-differs-from-file'));
-test('policy watch: zero PolicyChanged events is not ok (incomplete log)', () => assert.equal(judge([], H).reason, 'policy-events-missing'));
+test('policy watch: zero PolicyChanged events is ok but degraded', () => { const r = judge([], H); assert.equal(r.ok, true); assert.equal(r.degraded, 'policy-events-empty'); });

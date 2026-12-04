@@ -50,6 +50,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
 // A missing receipt counts as NOT verified (it never counts as ok), however old the tx is.
 let summary = { linked: 0, bad: 0, unverified: 0 };
 const reuse = {};
+const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab3cac0a5ddef0cf4', '0x8da69e6497a9604464bf651de095132c6f5301d9d8768b1339bc26751e8bfe3c']);
 {
   const { createHash } = await import('crypto');
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
@@ -83,7 +84,7 @@ const reuse = {};
       const { target, ...legacy } = parts; // the first two live cycles (commit 620bdfd) hashed without `target`
       const re = sha(JSON.stringify(parts)), reLegacy = sha(JSON.stringify(legacy));
       if (re !== m.decisionHash && reLegacy !== m.decisionHash) why.push('decisionHash does not recompute from the attestation');
-      else if (re !== m.decisionHash) console.log('note: legacy decisionHash formula (no target field) for', m.txHash);
+      else if (re !== m.decisionHash) { if (LEGACY_TXS.has(m.txHash.toLowerCase())) console.log('note: legacy decisionHash formula (no target field) for', m.txHash); else why.push('legacy formula is only accepted for the two first live txs'); }
     }
     reuse[m.decisionHash] = (reuse[m.decisionHash] || 0) + 1;
     if (why.length) { summary.bad++; console.log('NOT LINKED:', m.txHash, '|', why.join('; ')); } else summary.linked++;
@@ -95,6 +96,12 @@ const reuse = {};
     for (const a of msgs.filter((x) => x.event === 'attestation' && x.risk?.components)) { const c = a.risk.components; const sc = Math.round(0.4 * c.vol + 0.3 * c.liq + 0.3 * c.mom); const fl = [c.vol > 65 && 'high-vol', c.liq > 65 && 'thin-liquidity', c.mom > 65 && 'drawdown'].filter(Boolean).join(','); if (Math.abs(sc - a.risk.score) <= 1 && fl === (a.risk.flags || []).join(',')) ok++; else { off++; console.log('RISK REPLAY MISMATCH at seq', a.seq, 'logged', a.risk.score, 'recomputed', sc); } }
     console.log('risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed):', ok, 'consistent,', off, 'inconsistent');
     if (off) summary.bad++;
+  }
+  { // aborted cycles and duplicate writes
+    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result') cls[x.event] = (cls[x.event] || 0) + 1;
+    console.log('aborted/refused cycle messages by type:', Object.keys(cls).length ? JSON.stringify(cls) : 'none');
+    const seen = {}; let dup = 0; for (const x of msgs) if (x.decisionId && x.event) { const k = x.decisionId + '|' + x.event; if (seen[k]) dup++; seen[k] = 1; }
+    console.log('duplicate (decisionId, event) HCS writes:', dup); if (dup) summary.bad++;
   }
   console.log('degraded cycles in the HCS log (attestations with an ens.degraded flag):', msgs.filter((x) => x.event === 'attestation' && x.ens?.degraded).length, 'of', msgs.filter((x) => x.event === 'attestation').length);
 }

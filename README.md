@@ -4,6 +4,8 @@
 
 This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
 
+**Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
+
 Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
 
 1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
@@ -127,6 +129,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - The `MockVault.sol` comment about real HBAR is inaccurate in tone: the HBAR is received and held, not used (see the first limit above and `specs/errata.md`).
 - The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.
 - Tachi outage: by default the agent keeps running Hedera-only and logs `degraded: tachi-unreachable`; set `REIGN_REQUIRE_TACHI=1` to refuse instead. `npm run verify` labels such a run `MATCH (DEGRADED ...)`.
+- Policy events: an empty `PolicyChanged` log is reported as degraded (`policy-events-empty`), not refused, because the hash comparisons still run; a second event or a different hash refuses.
 - Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
 - The dashboard bundles ethers (v6.17.0, MIT) so it does not depend on a CDN, and reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.

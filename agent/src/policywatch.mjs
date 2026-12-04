@@ -14,7 +14,8 @@ export async function policyEvents(guard, mirror = 'https://testnet.mirrornode.h
 export function judge(events, localHash) {
   const changes = events.filter((e) => e.name === 'PolicyChanged');
   const last = changes.length ? changes[changes.length - 1].args[1].toLowerCase() : null;
-  if (changes.length === 0) return { ok: false, reason: 'policy-events-missing' }; // the constructor always emits one; zero means the log is incomplete
+  // Zero events is not proof of tampering (the guard hash is still compared with ENS, HCS and the local file). It is reported as degraded: the constructor emits one event when deployed with a non-zero hash, so an empty log usually means mirror lag.
+  if (changes.length === 0) return { ok: true, changes: 0, degraded: 'policy-events-empty' };
   if (changes.length > 1) return { ok: false, reason: 'policy-changed-after-deploy' };
   if (last && last !== localHash.toLowerCase()) return { ok: false, reason: 'policy-event-hash-differs-from-file' };
   return { ok: true, changes: changes.length };

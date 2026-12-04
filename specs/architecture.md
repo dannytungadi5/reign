@@ -69,7 +69,7 @@ One secp256k1 key. Its Ethereum address is `0xC3505824...768c`. The Tachi EVM ad
 
 ## 10. Policy change protocol
 
-A mandate change is a new deployment, not an in-place edit. The guards have no timelock, and the agent treats any `PolicyChanged` event after the constructor's as a refusal (`policy-changed-after-deploy`; zero events is also refused, `policy-events-missing`). To change the mandate: edit `specs/policy.json`, deploy new guards, set the new ENS `reign.policyHash`, and write a new HCS genesis topic. An in-place `setPolicy` is what a silent admin change looks like, so the agent refuses it. The guards' limits are compared with `policy.json` every cycle.
+A mandate change is a new deployment, not an in-place edit. The guards have no timelock, and the agent treats any `PolicyChanged` event after the constructor's as a refusal (`policy-changed-after-deploy`; zero events is reported as degraded (`policy-events-empty`)). To change the mandate: edit `specs/policy.json`, deploy new guards, set the new ENS `reign.policyHash`, and write a new HCS genesis topic. An in-place `setPolicy` is what a silent admin change looks like, so the agent refuses it. The guards' limits are compared with `policy.json` every cycle.
 
 ## 11. Out of scope
 
