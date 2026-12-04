@@ -61,11 +61,13 @@ export async function ensGate({ dep, tachiRpcGuardHash }) {
   if (!cmp.ok) return { ...cmp, ...res };
   // limits: the hash alone does not cover setPolicy(sameHash, newCaps), so compare the caps themselves.
   const hg = new ethers.Contract(dep.hederaTestnet.guard, ['function maxPerAction() view returns (uint256)', 'function maxPerDay() view returns (uint256)', 'function riskThreshold() view returns (uint256)'], hp);
+  res.vaultAllowed = await new ethers.Contract(dep.hederaTestnet.guard, ['function allowedTargets(address) view returns (bool)'], hp).allowedTargets(dep.hederaTestnet.vault);
   res.hederaLimits = { maxPerAction: await hg.maxPerAction(), maxPerDay: await hg.maxPerDay(), riskThreshold: await hg.riskThreshold() };
   const bad = limitDiffs(res.hederaLimits, lp.limits).map((k) => 'hedera:' + k);
   if (res.tachiGuard && !tachiRpcGuardHash) {
     try { res.tachiLimits = { maxPerAction: await tachiUint(dep, 'maxPerAction()'), maxPerDay: await tachiUint(dep, 'maxPerDay()'), riskThreshold: await tachiUint(dep, 'riskThreshold()') }; bad.push(...limitDiffs(res.tachiLimits, lp.limits).map((k) => 'tachi:' + k)); } catch { res.degraded = 'tachi-limits-unreadable'; }
   }
+  if (!res.vaultAllowed) bad.push('hedera:vault-not-allowlisted');
   if (bad.length) return { ok: false, reason: 'limits-mismatch', limitDiffs: bad, ...res };
   return { ...cmp, ...res };
 }

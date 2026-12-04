@@ -11,7 +11,7 @@ An autonomous agent manages a vault. It may act only inside a public mandate. Th
 | Component | Where | Role |
 |---|---|---|
 | `PolicyGuard` | Hedera testnet, Tachi Signet | Only path to the vault. Enforces the mandate. |
-| `MockVault` | both | Two strategy balances (A safe, B higher yield). `rebalance` callable only by the guard. Payable `receive()`. |
+| `MockVault` | both | Two strategy balances (A the stable leg, B the HBAR leg, higher yield and higher risk). `rebalance` callable only by the guard. Payable `receive()`. |
 | ENS `reign-agent.eth` | Sepolia (ENSv2) | Agent identity and the published mandate (`agent-context`, `reign.*` records). |
 | HCS topic | Hedera testnet | Hash-chained decision log. Submit key = agent key. |
 | Agent | `agent/` | Cycle: gate, data, risk, decide, simulate, attest, execute, log. |
@@ -56,6 +56,20 @@ One secp256k1 key. Its Ethereum address is `0xC3505824...768c`. The Tachi EVM ad
 
 `scripts/verify-bytecode.mjs` compares Tachi `getEvmCode` with Hedera `eth_getCode` for guard and vault. Compiler: solc 0.8.30, evmVersion cancun, optimizer 200.
 
-## 9. Out of scope
+## 9. Key roles
+
+| Key | Address | Can | Cannot |
+|---|---|---|---|
+| admin | `0xD29796E7...f4B8` (Hedera guard `admin()`) | `setPolicy`, `setTarget`, `setPaused` | Call the vault directly |
+| agent | `0xC3505824...768c` (guard `agent()`, HCS submit key, Tachi identity) | `proposeAndExecute` inside the caps, write HCS messages | Change policy, call the vault, change the allowlist |
+| anyone | | Read everything; call `MockVault.setGuard` only until it is set once | Act as agent or admin |
+
+`npm run verify` prints `admin()` and `agent()` and says whether they are different keys.
+
+## 10. Policy change protocol
+
+The contract has no timelock. A legitimate change is: edit `specs/policy.json`, compute the new keccak256, call `setPolicy` on both guards, update the ENS `reign.policyHash` record, and append a new genesis-style message to HCS. Until all four match, the agent refuses (that is also what a silent admin change looks like). The guards' limits are compared with `policy.json` every cycle.
+
+## 11. Out of scope
 
 Mainnet deployment, a live DeFi venue (the vault is a mock), LLM backtesting, HTS venue contracts.

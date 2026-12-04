@@ -1,0 +1,83 @@
+{
+  "note": "Start value is 10 units. Fee is charged on each moved amount. Rule policy only; in-sample thresholds; no slippage.",
+  "windows": [
+    {
+      "window": "current",
+      "from": "2026-09-07",
+      "to": "2026-12-04",
+      "byFeeBps": {
+        "0": {
+          "final": 9.68,
+          "buyHold": 8.143,
+          "allB": 6.188,
+          "moves": 85,
+          "maxDrawdownPct": 8.8,
+          "buyHoldMaxDrawdownPct": 35.1
+        },
+        "5": {
+          "final": 9.67,
+          "buyHold": 8.143,
+          "allB": 6.188,
+          "moves": 85,
+          "maxDrawdownPct": 8.8,
+          "buyHoldMaxDrawdownPct": 35.1
+        },
+        "10": {
+          "final": 9.661,
+          "buyHold": 8.143,
+          "allB": 6.188,
+          "moves": 85,
+          "maxDrawdownPct": 8.8,
+          "buyHoldMaxDrawdownPct": 35.1
+        },
+        "30": {
+          "final": 9.623,
+          "buyHold": 8.143,
+          "allB": 6.188,
+          "moves": 85,
+          "maxDrawdownPct": 8.9,
+          "buyHoldMaxDrawdownPct": 35.1
+        }
+      }
+    },
+    {
+      "window": "previous (out-of-sample)",
+      "from": "2026-06-09",
+      "to": "2026-09-06",
+      "byFeeBps": {
+        "0": {
+          "final": 9.869,
+          "buyHold": 9.983,
+          "allB": 9.869,
+          "moves": 89,
+          "maxDrawdownPct": 2,
+          "buyHoldMaxDrawdownPct": 10.6
+        },
+        "5": {
+          "final": 9.86,
+          "buyHold": 9.983,
+          "allB": 9.869,
+          "moves": 89,
+          "maxDrawdownPct": 2,
+          "buyHoldMaxDrawdownPct": 10.6
+        },
+        "10": {
+          "final": 9.851,
+          "buyHold": 9.983,
+          "allB": 9.869,
+          "moves": 89,
+          "maxDrawdownPct": 2,
+          "buyHoldMaxDrawdownPct": 10.6
+        },
+        "30": {
+          "final": 9.816,
+          "buyHold": 9.983,
+          "allB": 9.869,
+          "moves": 89,
+          "maxDrawdownPct": 2,
+          "buyHoldMaxDrawdownPct": 10.6
+        }
+      }
+    }
+  ]
+}

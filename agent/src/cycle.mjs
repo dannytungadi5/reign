@@ -12,7 +12,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const H = dep.hederaTestnet;
   const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
   const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: tag };
-  const gate = await ensGate({ dep });
+  let gate;
+  try { gate = await ensGate({ dep }); } catch (e) { gate = { ok: false, reason: 'gate-error: ' + String(e.message).slice(0, 120) }; }
   if (!gate.ok) {
     const l = await logToHCS(ctx, { ...base, event: 'mandate-mismatch', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
     return { status: 'refused', reason: gate.reason, hcs: l };

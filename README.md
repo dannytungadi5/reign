@@ -33,9 +33,9 @@ See `deployments.json`. Summary:
 | Agent account | `0.0.11716925` | same EVM address `0xC3505824726780130BF103809507a128863a768c` |
 | Audit log | HCS topic `0.0.11716928` (submit key = agent key) | |
 
-**One key, two chains.** The agent key is secp256k1. Its Tachi EVM address equals its Ethereum address and its Hedera ECDSA account alias, so one identity works on all three.
+**One key, three networks.** The agent key is secp256k1. Hedera uses it as an ECDSA key; Tachi signs with a Schnorr (x-only) signature from the same key, and its EVM address equals the standard Ethereum address (x-only key with even Y). So one identity works on Ethereum/ENS, Hedera and Tachi, with a different signature scheme on Tachi.
 
-**Identical enforcement.** The same compiled artifact (solc 0.8.30, cancun, optimizer 200) is deployed on both chains. The guard has no immutables, so the runtime bytecode is byte-identical: `npm run verify:bytecode` compares Tachi `getEvmCode` with Hedera `eth_getCode` (guard 2158 bytes, keccak `0x513a7829...b6f9`).
+**Identical enforcement.** ("Byte-identical" means the deployed runtime bytecode, not the constructor input.) The same compiled artifact (solc 0.8.30, cancun, optimizer 200) is deployed on both chains. The guard has no immutables, so the runtime bytecode is byte-identical: `npm run verify:bytecode` (addresses from `deployments.json`) compares Tachi `getEvmCode` with Hedera `eth_getCode` (guard 2158 bytes, keccak `0x513a7829...b6f9`).
 
 ## How it works
 
@@ -56,7 +56,7 @@ every cycle:
 
 **Enforcement is onchain.** The guard reverts on a non-allowlisted target, an amount over the per-action cap, a daily cap breach, or a risk score at or above the threshold. The agent key cannot call the vault directly (`guard only`) and cannot change the policy (`not admin`). Denied attempts are sent with a manual gas limit so the reverted transaction really lands onchain.
 
-**HCS is evidence, not enforcement.** Each message carries `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. The genesis message has no `prevHash`. Hedera's own per-topic running hash complements this app-level chain.
+**HCS is evidence, not enforcement.** Each message carries `prevHash = sha256(raw bytes of the previous message as served by the mirror node)`. The genesis message has no `prevHash` field (it carries a zero `prev`), so chain verification starts at message 2. Hedera's own per-topic running hash complements this app-level chain.
 
 ### policyHash
 
@@ -85,12 +85,14 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 
 ## Backtest
 
-`npm run backtest` replays the deterministic rule policy over 89 daily steps (90 daily price points) of HBAR/USD data, in-sample, with a fixed 4% APY for the safe side and no fees or slippage. The daily cap is never reached in the replay. Output in `specs/backtest-90d.json`. It does not cover LLM sizing (not deterministic). It is a sanity check, not financial advice.
+Strategy A is the stable leg (fixed 4% APY), strategy B is the HBAR leg. (A comment in `MockVault.sol` labels them the other way round; the code and the backtest use this meaning.)
+
+`npm run backtest` replays the deterministic rule policy over 89 daily steps (90 daily price points) of HBAR/USD data, in-sample, with a fixed 4% APY for the safe side and no fees or slippage. The daily cap is never reached in the replay. Output in `specs/backtest-90d.json`. It does not cover LLM sizing (not deterministic). The result is capital preservation, not profit: 10 units end at about 9.7 in a window where holding 50/50 ended near 8.1 and all-HBAR near 6.2. In the previous 90-day window (out of sample, a flat market) the same rules end at 9.87 against 9.98 for buy-and-hold, so they lose a little when nothing happens. `npm run backtest:sensitivity` adds fees of 0, 5, 10 and 30 bps on every moved amount (results in `specs/backtest-sensitivity.json`) and max drawdown. It is a sanity check, not financial advice. The first number set in `specs/backtest-90d.json` was computed on the data of the day it was run; a re-run a day later shifts the window by one day.
 
 ## Prize mapping
 
 - **ENS, "Best Integration of AI Agents with ENSv2"**: `reign-agent.eth` is registered on Sepolia (ENSv2) with its own PermissionedResolver. The name is the agent's public identity and the source of its mandate: `agent-context` plus `reign.*` text records. The agent resolves its own record every cycle and refuses to act on a mismatch (not a cosmetic record). Live demo: the dashboard resolves ENS in your browser, and `npm run demo:mismatch` shows the refusal. No hard-coded policy values at runtime.
-- **Hedera, "Smartest DeFi Agent"**: an AI agent decides and executes vault rebalances on Hedera testnet through the guard. Extras covered: live data (CoinGecko), guardrails (onchain spending limits, allowlist, risk threshold), decision audit trail on HCS (hash-chained, attested before execution). How decisions are made: see "How it works" and `agent/src/`.
+- **Hedera, "Smartest DeFi Agent"**: an AI agent decides and executes vault rebalances on Hedera testnet through the guard. Limits first: the vault is a mock and rebalancing moves accounting units (see Honest limits). Extras covered: live data (CoinGecko), guardrails (onchain spending limits, allowlist, risk threshold), decision audit trail on HCS (hash-chained, attested before execution). How decisions are made: see "How it works" and `agent/src/`.
 - **Tachi, "Best Agentic App on Bitcoin with Tachi"**: the "guarded agentic DeFi" idea. The same PolicyGuard runs on Tachi Signet, paid with Tachi VTXOs. One allowed and several rejected actions are onchain, including the agent key trying to bypass the guard.
 
 ## Honest limits
@@ -100,6 +102,11 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 - `setPolicy` is instant and single-key (no timelock or multisig). The agent compares both guards' limits and the policy hash every cycle, so a silent change makes the agent refuse; that is detection by the agent, not prevention by the contract. `setPolicy` can also be given inconsistent values (for example a per-action cap above the daily cap). `setTarget` emits no event. `MockVault.setGuard` can be called by anyone until it is set once; both deployments set it in the same script run.
 - The agent's HCS topic uses the agent key as submit key, so HCS is evidence independent of the admin, not of the agent. ENS and the guards are the sources the agent cannot rewrite.
 - Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time is enforced with a lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
+- The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change.
+- `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
+- The same limit number means different value on each chain (units are sats on Tachi and tinybars on Hedera).
+- Cancun support on Hedera is evidenced by a successful deployment and execution of the cancun-compiled contracts, not by a dedicated opcode test.
+- The dashboard reads the Tachi guard live from the Tachi daemon in your browser; if that read fails it says so and falls back to the recorded code hash.
 - The free LLM endpoint is rate limited (1 reply per 45 seconds per IP) and its model name can change. The model name is logged per decision, and the rule fallback is always logged when used.
 - The Tachi guard is verified through the Tachi daemon RPC. If it is unreachable, the gate runs in a logged degraded mode with Hedera only.
 
