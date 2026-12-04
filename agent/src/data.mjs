@@ -9,11 +9,11 @@ export async function fetchLiveData({ coin = 'hedera-hashgraph' } = {}) {
     const j = await r.json();
     const m = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_ids=usd&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`, { signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => ({}));
     const d = { fetchedAt: Date.now(), prices: j.prices.map((p) => p[1]), volumes: j.total_volumes.map((p) => p[1]), spot: m[coin] || null };
-    fs.writeFileSync(CACHE, JSON.stringify(d));
+    fs.writeFileSync(CACHE + '.tmp', JSON.stringify(d)); fs.renameSync(CACHE + '.tmp', CACHE); // atomic replace
     return { ...d, age: 0, source: 'live' };
   } catch (e) {
     if (!fs.existsSync(CACHE)) throw e;
-    const d = JSON.parse(fs.readFileSync(CACHE, 'utf8'));
+    let d; try { d = JSON.parse(fs.readFileSync(CACHE, 'utf8')); } catch { throw e; } // a truncated cache must not hide the original fetch error
     return { ...d, age: Date.now() - d.fetchedAt, source: 'cache', error: String(e.message) };
   }
 }

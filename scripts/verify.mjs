@@ -32,7 +32,8 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
 {
   const { createPublicClient, http, parseAbi, namehash } = await import('viem');
   const { sepolia } = await import('viem/chains');
-  const pc = createPublicClient({ chain: sepolia, transport: http('https://ethereum-sepolia-rpc.publicnode.com') });
+  const pcs = ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.gateway.tenderly.co'].map((u) => createPublicClient({ chain: sepolia, transport: http(u) }));
+  const pc = { readContract: async (a) => { let err; for (const c of pcs) { try { return await c.readContract(a); } catch (e) { err = e; } } throw err; } }; // second RPC only as fallback
   const abi = parseAbi(['function text(bytes32,string) view returns (string)']);
   const t = (k) => pc.readContract({ address: g.resolver, abi, functionName: 'text', args: [namehash('reign-agent.eth'), k] });
   try {
