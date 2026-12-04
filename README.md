@@ -4,7 +4,7 @@
 
 Only the guard contracts enforce anything. ENS and the HCS log are checks the agent runs and evidence anyone can re-run; HCS is written by the agent key. This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
 
-Last green run: `evidence/verify-20261204.txt`. **Verify in 60 seconds:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
+Last green run: `evidence/verify-20261204.txt`. **Verify in about a minute:** `npm i && npm run verify` (or `npm run judge`). It resolves ENS, reads both guards and the HCS genesis, compares the policy hash and limits, recomputes the HCS hash chain and links each executed transaction to its attestation. Or open the dashboard and run `npm run demo:mismatch` to watch the agent refuse a tampered ENS record.
 
 Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places (ENS, the Hedera guard, the Tachi guard, the HCS genesis message). The agent compares those four plus the local `specs/policy.json` (five sources) and both guards' onchain limits, at the start of every cycle (and again just before sending, see Honest limits):
 
@@ -15,7 +15,7 @@ Reign is an autonomous vault agent that can only act inside a public mandate. Th
 
 "Reign" has two meanings: to rule under a mandate, and to rein in the agent. Same word, same thesis.
 
-## Verify it (about 60 seconds once installed)
+## Verify it (install about 40 s, then the verify itself about 6 s when the public RPCs answer quickly)
 
 ```bash
 git clone https://github.com/dannytungadi5/reign && cd reign && npm i
@@ -54,7 +54,7 @@ every cycle:
                ENS read via 2 Sepolia RPCs (must agree); all down -> 3 retries, then the cycle refuses (a cached value is used only when ALLOW_STALE_ENS=1 is set, never by default)
   data         CoinGecko (cached, refuses to act on stale data)
   risk         0.40 volatility + 0.30 liquidity + 0.30 momentum, 0-100 (agent/src/risk.mjs)
-  decision     LLM sizes the move inside the cap (temperature 0, model name logged);
+  decision     LLM sizes the move inside the cap (temperature 0 requested, model name logged with an `@temp0` suffix; that records the request, not a guarantee from the provider);
                on failure a deterministic rule fallback runs and is logged as "rule-fallback"
   simulate     against the policy
   attest       decision hash + risk score written to HCS BEFORE the transaction
@@ -82,15 +82,28 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 
 - `npm test`: 20 contract tests (14 for the deployed v1 guard and mock vault, 6 for the unused v2 research contract). The v1 tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
 - `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
-- `npm run test:agent`: 31 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:agent`: 32 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:mcp`: 6 tests for the MCP server hardening (bad JSON returns 400, body cap, rate limit, exact `/mcp` path).
 
 ## Attack scenes
 
 The agent key itself tries to bypass the guard, on both chains: call the vault directly (reverts, `guard only`) and call `setTarget` (reverts, not admin). `npm run attack:hedera`, `npm run attack:tachi`. Hedera hashes are in `deployments.json` (`attackTxs`).
 
+## Cost
+
+Everything runs on free tiers. Hedera testnet, Tachi Signet and Sepolia use test tokens. Hosting: GitHub Pages (dashboard), Render free (MCP server), UptimeRobot free (uptime ping). LLM: a free endpoint (rate limited, see Honest limits). Total spent in money: 0.
+
 ## MCP server
 
-Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onrender.com/mcp` (health: `/health`). Locally `npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status), `getDecisionLog`, `getVault` (balances) and `verifyChain`.
+Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onrender.com/mcp` (health: `/health`). Locally `npm run mcp` serves streamable HTTP at `/mcp` with tools `getPolicy` (policy, guards, HCS topic, live ENS verification status, `gateCheckedAt` for the cache age), `getDecisionLog`, `getVault` (balances) and `verifyChain`.
+
+Example (the endpoint answers streamable HTTP, JSON-RPC):
+
+```bash
+curl -s -X POST https://reign-46bf.onrender.com/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"getPolicy","arguments":{}}}'
+```
+
+Behind a proxy only: the rate limit keys on the last `X-Forwarded-For` entry; run it behind a proxy you control (Render does this), or the limit can be spoofed.
 
 ## Backtest
 
@@ -131,7 +144,8 @@ The agent is also registered in the ERC-8004 Identity Registry on Ethereum Sepol
 - The mock vault accepts HBAR but has no withdraw function (deposits are one way), and the guards have no key rotation: a leaked agent key means redeploying. Both are v1 limits we did not change after deployment.
 - Guard v2 (`specs/guard-v2.md`) is a parallel research contract on Tachi Signet, not part of the claims above.
 - Cycles are started by an external scheduler every few hours. `npm run agent:loop` defaults to 30 minutes. There is no always-on worker; Render only hosts the read-only MCP. One cycle at a time per machine is enforced with an owner-checked lock file; if the ENS RPC is down, a one-shot cycle has no cached value and refuses, and a looping process trusts a cached value for at most 15 minutes.
-- The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change.
+- The risk gate is direction-blind: at or above the threshold every move is denied, including a move into the safe strategy. Treat it as a circuit breaker (freeze on extreme risk). An asymmetric gate would need a contract change. A `riskThreshold` above 100 would disable the risk gate (scores are 0 to 100); the agent compares the guard's threshold with `specs/policy.json` every cycle, but the contract itself does not forbid it.
+- Two public RPCs (and the Hedera mirror node for Hedera reads) are asked per read and must agree, but they are public endpoints run by third parties; two of them agreeing is a consistency check, not proof against a shared upstream fault. The inner calldata the guard builds is not bound to the declared amount in v1 (the guard builds the call itself from the declared amount), and `npm run verify` does not check it.
 - Three risk numbers, one mandate: 70 is the enforced circuit breaker (in the hashed policy and onchain). The model prompt holds above 60 and the rule fallback flips direction at 45; those are off-chain strategy bands, not part of the mandate.
 - `setPolicy` takes effect immediately, including a higher cap in the middle of a 24h window. `PolicyChanged` logs only the hash, not the limits; the agent and `npm run verify` compare the limits themselves.
 - The allowlist cannot be enumerated: the guard only answers `allowedTargets(address)` for a specific address, and `setTarget` emits no event. `npm run verify` checks the known vaults only; an extra allowlisted target would not be seen.
@@ -148,7 +162,7 @@ The agent is also registered in the ERC-8004 Identity Registry on Ethereum Sepol
 
 ## Verification and evidence
 
-- `npm run judge` is the 60-second path (same as `npm run verify`). `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
+- `npm run judge` is the quick path (same as `npm run verify`). `npm run preflight` runs tests, verify, the policy watch, the bytecode check and a health check in one command.
 - ENS identity: `npm run verify` also reads `reign.guard.hedera`, `reign.guard.tachi`, `reign.hcsTopic` and `agent-context` from ENS and compares them with `deployments.json`. The agent itself only reads `reign.policyHash` in its gate.
 - Risk arithmetic check: `npm run verify` checks that each attested score is within 1 point of the weighted sum (rounding) of its logged components; the raw inputs are not stored, so the components themselves are not recomputed.
 - Tachi cycle evidence: `scripts/tachi-cycle.mjs allow|deny` runs the agent path on Tachi Signet (ENS gate, live data, risk, an HCS attestation BEFORE the Tachi transaction, then the transaction, then an HCS result with the Tachi tx hash). One allow (`CYCLE-ALLOW`, HCS seq 23 and 24) and one deny above the per-action cap (`CYCLE-DENY-LIMIT`, HCS seq 25 and 26) are recorded in `deployments.json`, and `npm run verify` links each Tachi tx to its attestation (same decisionHash, lower seq, one result per attestation, hash recomputed, receipt status equals the logged verdict). The decision in these two cycles is scripted (logged as model `scripted`), not LLM-sized. The attestation itself lives on Hedera HCS, not on Tachi: the Tachi guard has no log path, and adding one would need a new contract. Tachi is a signet with a mock vault.
