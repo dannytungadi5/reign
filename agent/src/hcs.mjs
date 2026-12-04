@@ -44,8 +44,8 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
     if (Buffer.byteLength(msg) > 1024) throw new Error('HCS message would exceed one 1 KB chunk (' + Buffer.byteLength(msg) + ' bytes); refusing so the hash chain stays single-chunk');
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
     const client = Client.forTestnet().setOperator(accountId, key);
-    const tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(msg).execute(client);
-    const rc = await tx.getReceipt(client); client.close();
+    let tx, rc;
+    try { tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(msg).execute(client); rc = await tx.getReceipt(client); } finally { client.close(); }
     // wait for mirror visibility so the next write reads the right prev
     let seen = false;
     for (let i = 0; i < 20 && !seen; i++) { const m = await readLast(topic).catch(() => null); if (m && m.seq >= Number(rc.topicSequenceNumber)) seen = true; else await new Promise((r) => setTimeout(r, 1500)); }

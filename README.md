@@ -39,6 +39,8 @@ See `deployments.json`. Summary:
 | Agent account | `0.0.11716925` | same EVM address `0xC3505824726780130BF103809507a128863a768c` |
 | Audit log | HCS topic `0.0.11716928` (submit key = agent key) | |
 
+ENS (Sepolia): `reign-agent.eth` uses its own PermissionedResolver `0xC069a3f2eC6e910DC658d68D0Af669847318e241` (`ensResolver` in `deployments.json`).
+
 **One key, three networks.** The agent key is secp256k1. Hedera uses it as an ECDSA key; Tachi signs with a Schnorr (x-only) signature from the same key, and its EVM address equals the standard Ethereum address (x-only key with even Y; true for this key, not a property of every secp256k1 key: with an odd-Y public key the Tachi address would be that of the negated key). So one identity works on Ethereum/ENS, Hedera and Tachi, with a different signature scheme on Tachi.
 
 **Identical enforcement.** ("Byte-identical" means the deployed runtime bytecode, not the constructor input.) The same compiled artifact (solc 0.8.30, cancun, optimizer 200) is deployed on both chains. The guard has no immutables, so the runtime bytecode is byte-identical: `npm run verify:bytecode` (addresses from `deployments.json`) compares Tachi `getEvmCode` with Hedera `eth_getCode` (guard 2158 bytes, keccak `0x513a7829...b6f9`).
