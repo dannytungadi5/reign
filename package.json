@@ -6,7 +6,7 @@
   "description": "Reign - an agent that reigns over its vault, only within the public mandate written onchain. The mandate reigns. The agent is reined in.",
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test",
+    "test": "hardhat test test/PolicyGuard.test.ts test/PolicyGuardV2.test.ts",
     "deploy:hedera": "node scripts/deploy-hedera.mjs",
     "deploy:tachi": "node scripts/deploy-tachi.mjs",
     "demo:hedera": "node scripts/demo-hedera.mjs",
