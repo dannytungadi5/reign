@@ -26,3 +26,7 @@ The agent calls a free LLM endpoint to size each move (temperature 0, model name
 ## Not AI
 
 The policy hash, the guard's checks, and the hash chain verification are deterministic code.
+
+## History
+
+The git history was rewritten once on 2026-12-04 to unify committer names and emails to one identity. Commit order, count, dates, messages and every commit tree were not changed.

@@ -99,7 +99,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
     if (!ev || ev.data.toLowerCase() !== m.decisionHash.toLowerCase()) why.push('no ActionAllowed log from the guard with this decisionHash');
     if (att) {
       const parts = { target: att.action.target, toB: att.action.toB, amount: Number(att.action.amount), risk: att.risk.score, reasoningHash: att.reasoningHash };
-      const { target, ...legacy } = parts; // the first two live cycles (commit 620bdfd) hashed without `target`
+      const { target, ...legacy } = parts; // the first two live cycles (commit 56a7548) hashed without `target`
       const re = sha(JSON.stringify(parts)), reLegacy = sha(JSON.stringify(legacy));
       if (re !== m.decisionHash && reLegacy !== m.decisionHash) why.push('decisionHash does not recompute from the attestation');
       else if (re !== m.decisionHash) { if (LEGACY_TXS.has(m.txHash.toLowerCase())) console.log('note: legacy decisionHash formula (no target field) for', m.txHash); else why.push('legacy formula is only accepted for the two first live txs'); }
