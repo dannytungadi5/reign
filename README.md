@@ -73,7 +73,8 @@ Tachi Signet (`deployments.json`, `tachiSignet.deployTxs`, `demoTxs`, `attackTxs
 ## Tests
 
 - `npm test`: 14 contract tests (PolicyGuard and MockVault: allow, each deny rule, daily window and its reset, pause, admin setters, guard-only vault). They use a dummy policy hash; the deployed mandate is covered by `npm run verify` and the agent tests.
-- `npm run test:agent`: 13 tests (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
+- `npm run test:failover`: live test of the gate with one Sepolia RPC refusing connections, one hanging forever, and all dead (passes degraded, passes degraded without deadlock, refuses).
+- `npm run test:agent`: 21 tests, including the RPC quorum rules and the policy-event check (ENS mandate-mismatch refusal logic, local policy file vs deployed hash, limit-change detection, degraded Tachi mode, HCS hash chain tamper and genesis checks, risk score, policy simulation).
 
 ## Attack scenes
 
@@ -114,9 +115,9 @@ Strategy A is the stable leg (fixed 4% APY), strategy B is the HBAR leg. (A comm
 
 - Compromised agent key: it can only propose inside the caps (per action and per 24h window, up to 2x at a window boundary) to the allowlisted vault. It cannot change policy or call the vault. Every action is attested to HCS before it is sent.
 - Compromised admin key: it can change the policy and caps. The agent then sees a hash or limit mismatch and refuses, but an attacker who also controls the agent key is not stopped by the contract.
-- Public RPCs are assumed honest, with partial redundancy: ENS is read through two Sepolia RPCs (they must agree; one down = logged degraded mode, disagreement = refuse) and the Hedera guard hash through Hashio and the mirror node (same rule). The HCS topic and the Tachi daemon are single sources.
+- RPC quorum is for availability, not trust: public RPCs are assumed honest. Partial redundancy: ENS is read through two Sepolia RPCs (they must agree; one down = logged degraded mode, disagreement = refuse) and the Hedera guard hash through Hashio and the mirror node (same rule). The HCS topic and the Tachi daemon are single sources.
 
-`npm run watch:policy` lists the Hedera guard's `PolicyChanged` and `Paused` events from the mirror node and fails if the policy was changed after deployment.
+The agent checks the Hedera guard's `PolicyChanged` events (mirror node) in its gate on every cycle and refuses if `setPolicy` was used after deployment (`policy-changed-after-deploy`, logged to HCS). `npm run watch:policy` is the same check as a manual command (exit 1 on a change). Nothing runs between cycles; there is no separate alerting service.
 
 Full technical spec: `specs/architecture.md`.
 
