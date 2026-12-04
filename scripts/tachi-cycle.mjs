@@ -13,9 +13,10 @@ import { computeRisk } from '../agent/src/risk.mjs';
 import { simulate } from '../agent/src/decide.mjs';
 import { logToHCS } from '../agent/src/hcs.mjs';
 import { acquire, release } from '../agent/src/lock.mjs';
+import { decide } from '../agent/src/decide.mjs';
 import { classify } from '../agent/src/classify.mjs';
 const mode = process.argv[2];
-if (!['allow', 'deny'].includes(mode)) { console.error('usage: tachi-cycle.mjs allow|deny'); process.exit(2); }
+if (!['allow', 'deny', 'auto', 'deny-target'].includes(mode)) { console.error('usage: tachi-cycle.mjs allow|deny|auto|deny-target (auto: the model decides, no scripted outcome)'); process.exit(2); }
 const keys = JSON.parse(fs.readFileSync(process.env.KEYS, 'utf8'));
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url)));
 const pol = JSON.parse(fs.readFileSync(new URL('../specs/policy.json', import.meta.url)));
@@ -29,21 +30,24 @@ try {
   const gate = await ensGate({ dep });
   if (!gate.ok) { const cls = classify(gate.reason); console.log('gate refused:', gate.reason, '(' + cls.class + ')'); try { await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason } }); } catch {} process.exitCode = 1; throw new Error('gate-refused'); }
   const risk = computeRisk(await fetchLiveData());
-  const toB = true, amount = mode === 'allow' ? 100000 : policy.maxPerAction + 1;
-  const reasoning = `scripted tachi ${mode} demo: move ${amount} units to strategy B at risk ${risk.score}`;
+  let toB = true, amount = mode === 'allow' || mode === 'deny-target' ? 100000 : policy.maxPerAction + 1, model = 'scripted', reasoning = `scripted tachi ${mode} demo: move ${amount} units to strategy B at risk ${risk.score}`;
+  // auto: the model (decide.mjs, rule fallback logged) decides; nothing about the outcome is scripted. deny-target: scripted attack, a target that is not the allowlisted vault.
+  if (mode === 'auto') { const d = await decide(risk, { ...policy, spentToday: 0 }, { A: '1000000', B: '1000000' }); toB = d.toB; amount = d.amount; model = d.model; reasoning = d.reasoning; if (d.fallbackReason) console.log('LLM fallback:', d.fallbackReason); }
+  const target = mode === 'deny-target' ? H.evmAddress : T.vault;
+  if (mode === 'auto' && amount === 0) { const l = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'hold' }, reasoningHash: sha(reasoning) }); console.log('model chose to hold; attestation seq', l.seq); throw new Error('gate-refused'); }
   const reasoningHash = sha(reasoning);
-  const decisionHash = sha(JSON.stringify({ target: T.vault, toB, amount, risk: risk.score, reasoningHash }));
-  const sim = simulate({ amount }, risk, policy, T.vault, 0);
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: 'scripted', inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: T.vault, amount: String(amount), toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
+  const decisionHash = sha(JSON.stringify({ target, toB, amount, risk: risk.score, reasoningHash }));
+  const sim = simulate({ amount }, risk, policy, T.vault, 0); if (mode === 'deny-target') { sim.result = 'deny'; sim.rule = 'target'; }
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target, amount: String(amount), toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null } });
   console.log('attested before tx: HCS seq', pre.seq, 'simulate:', sim.result, sim.rule);
   const priv = Buffer.from(keys.agent.privateKey.slice(2), 'hex');
   const pubKey = Buffer.from(schnorr.getPublicKey(priv)).toString('hex');
   const client = new TachiClient({ baseUrl: 'https://rpc-signet.tachibtc.com' });
   const me = evmAddressFromPubKey(pubKey);
   const vtx = (await client.getAddressVtxos(pubKey)).vtxos.filter((x) => !x.spent && !x.locked).sort((a, b) => Number(BigInt(b.amount) - BigInt(a.amount)))[0];
-  const data = encodeFunctionData({ abi: parseAbi(['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)']), functionName: 'proposeAndExecute', args: [T.vault, BigInt(amount), toB, BigInt(risk.score), decisionHash] }).slice(2);
+  const data = encodeFunctionData({ abi: parseAbi(['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)']), functionName: 'proposeAndExecute', args: [target, BigInt(amount), toB, BigInt(risk.score), decisionHash] }).slice(2);
   let gasLimit = 200000n;
-  if (mode === 'allow') { const est = await client.evmCall({ from: me, to: T.guard, data }); gasLimit = BigInt(Math.ceil(Number(est.gas_used) * 1.3)); }
+  if (sim.result === 'allow') { const est = await client.evmCall({ from: me, to: T.guard, data }); gasLimit = BigInt(Math.ceil(Number(est.gas_used) * 1.3)); }
   const nonce = BigInt(await client.getEvmNonce(pubKey));
   const common = { inputs: [vtx.id], pubKey, nonce, gasLimit, gasPrice: 1n, to: T.guard, data };
   const fee = BigInt(maxGasFeeSats(buildCallTx({ ...common, outputs: [{ owner: pubKey, amount: 1n }] })));
@@ -55,6 +59,7 @@ try {
   const executed = rc?.status === 1;
   console.log('tachi tx', hash, 'status', rc?.status, 'gas', rc?.gas_used, 'fee', rc?.fee_sats, rc?.error ? 'ERR ' + rc.error : '');
   const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : 'reverted-onchain', txHash: hash, chain: 'tachi-signet' });
-  console.log('result logged: HCS seq', post.seq, '| expected', mode, '| got', executed ? 'allow' : 'deny');
-  if (executed !== (mode === 'allow')) process.exitCode = 1;
+  console.log('result logged: HCS seq', post.seq, '| expected', sim.result, '| got', executed ? 'allow' : 'deny');
+  if (executed !== (sim.result === 'allow')) process.exitCode = 1;
+  try { const { writeStatus } = await import('../agent/src/ensfleet.mjs'); await writeStatus({ label: 'tachi', privateKey: keys.agent.privateKey, text: `${executed ? 'executed' : 'denied'} ${sim.rule} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { console.log('ENS status not written:', String(e.shortMessage || e.message).slice(0, 60)); }
 } catch (e) { if (e.message !== 'gate-refused') { console.error('tachi cycle error:', e.message); process.exitCode = 1; } } finally { release(token); }

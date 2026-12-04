@@ -119,7 +119,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
         const att = msgs.filter((x) => x.event === 'attestation' && x.decisionHash === m.decisionHash && x.seq < m.seq).pop();
         if (!att) why.push('no attestation with same decisionHash and lower seq'); else {
           perAtt[att.seq] = (perAtt[att.seq] || 0) + 1; if (perAtt[att.seq] > 1) why.push('attestation reused (not 1:1)');
-          if (att.action.target.toLowerCase() !== T.vault.toLowerCase()) why.push('attested target is not the Tachi vault');
+          if (att.action.target.toLowerCase() !== T.vault.toLowerCase() && m.status !== 'reverted-onchain') why.push('attested target is not the Tachi vault (only a reverted attack on another target may differ; the receipt check below confirms the revert)');
           const re = sha(JSON.stringify({ target: att.action.target, toB: att.action.toB, amount: Number(att.action.amount), risk: att.risk.score, reasoningHash: att.reasoningHash }));
           if (re !== m.decisionHash) why.push('decisionHash does not recompute');
         }
