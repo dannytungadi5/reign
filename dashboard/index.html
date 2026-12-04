@@ -47,6 +47,7 @@ async function mandate() {
   let tg = null, tcode = null, local = null;
   try { tg = await tachiCall('policyHash()'); } catch (e) {}
   try { const c = await (await fetch(TACHI + '/tachi_evmCode?address=' + T.guard)).json(); tcode = ethers.keccak256(typeof c === 'string' ? c : c.code); } catch (e) {}
+  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   try { local = ethers.keccak256(new Uint8Array(await (await fetch('../specs/policy.json')).arrayBuffer())).toLowerCase(); } catch (e) {}
   const srcs = [ens, gh, gen, ...(tg ? [tg] : []), ...(local ? [local] : [])];
   const all = srcs.every((x) => x === srcs[0]);
@@ -70,7 +71,6 @@ async function chain() {
   window.__analystCount = raw.filter((r) => { try { return JSON.parse(new TextDecoder().decode(r)).event === 'analyst-attestation'; } catch { return false; } }).length;
   const ageH = (Date.now() / 1000 - Number(msgs[msgs.length - 1].consensus_timestamp.split('.')[0])) / 3600;
   $('chain').innerHTML = `<span>hash chain (recomputed in your browser, ${msgs.length} msgs)</span>${badge(ok, ok ? 'verified' : 'BROKEN')}` + `<span>last cycle message</span>${badge(ageH < 24, ageH < 1 ? 'under 1 hour ago' : ageH.toFixed(1) + ' hours ago' + (ageH < 24 ? '' : ' (agent idle: cycles are started by an external scheduler)'))}`;
-  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   $('feed').innerHTML = raw.slice().reverse().map((r, i) => { const o = JSON.parse(new TextDecoder().decode(r));
     if (o.t === 'genesis') return `<div>#1 genesis: policyHash <code>${esc(String(o.policyHash).slice(0, 12))}...</code></div>`;
     const tachi = o.chain === 'tachi-signet';

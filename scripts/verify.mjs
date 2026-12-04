@@ -65,7 +65,7 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
       const own = await pubc.readContract({ address: R8, abi: a8, functionName: 'ownerOf', args: [11575n] }), uri = await pubc.readContract({ address: R8, abi: a8, functionName: 'tokenURI', args: [11575n] });
       const ex = fl.find((x) => x.name.startsWith('executor.'));
       const EXPECT_URI = 'https://dannytungadi5.github.io/reign/dashboard/agent-registration.json';
-      if (own.toLowerCase() !== String(ex?.addr).toLowerCase()) globalThis.__idBad = 'owner differs from the ENS executor address'; else if (uri !== EXPECT_URI) globalThis.__idBad = 'tokenURI differs from the registration file URL';
+      if (own.toLowerCase() !== String(ex?.addr).toLowerCase()) globalThis.__idBad = 'owner differs from the ENS executor address'; else if (String(uri).trim().replace(/\/+$/, '').replace(/^(https?:\/\/[^\/]+)/i, (h) => h.toLowerCase()) !== EXPECT_URI) globalThis.__idBad = 'tokenURI differs from the registration file URL';
       console.log('ERC-8004 (Sepolia Identity Registry, agentId 11575): owner', own, own.toLowerCase() === String(ex?.addr).toLowerCase() ? '= executor.reign-agent.eth address' : 'DIFFERS from the ENS executor address', '| tokenURI', uri, globalThis.__idBad ? '| MISMATCH' : '| matches registration file');
     }
     if (fl.some((x) => !x.consent) || acc.some((a) => !a.consent)) { console.log('ENS fleet consent proofs do not all verify'); process.exit(1); }
@@ -172,6 +172,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
       const withHash = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash).length;
       console.log('exact reasoning text published and matching its hash:', ok, 'of', withHash, 'attestations with a reasoningHash (older cycles published only the hash);', bad, 'mismatching');
       if (bad) summary.bad += bad;
+      { const recSeqs = msgs.filter((y) => y.event === 'reasoning-record').map((y) => y.seq); const cut = recSeqs.length ? Math.min(...recSeqs) : Infinity; const miss = msgs.filter((y) => y.event === 'attestation' && y.reasoningHash && y.seq > cut && !msgs.some((z) => z.event === 'reasoning-record' && z.decisionId === y.decisionId)); if (miss.length) { summary.unverified += miss.length; console.log('REASONING TEXT NOT PUBLISHED for attestation seq', miss.map((y) => y.seq).join(','), '(after the first reasoning-record at seq ' + cut + '; exit 2, not a mismatch)'); } }
       console.log('largest HCS message in the log:', Math.max(...raw.map((m) => m.raw.length)), 'bytes (single-chunk limit 1024; hashed fields are never shortened, an oversize write is refused)');
     }
     const seen = {}; let dup = 0; for (const x of msgs) if (x.decisionId && x.event) { const k = x.decisionId + '|' + x.event; if (seen[k]) dup++; seen[k] = 1; }
@@ -197,6 +198,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   console.log('SUMMARY not checked:', notChecked.join(', ') || 'none (the allowlist cannot be enumerated, only specific targets can be queried)');
   if (summary.unverified) console.log('WARNING:', summary.unverified, 'executed tx link(s) not verified (RPC returned no receipt): treat this run as degraded, not as a full pass');
   if (summary.bad) process.exit(1);
+  if (EVIDENCE_ONLY && g.liveUnavailable) { console.log('RESULT: INCOMPLETE (--evidence-only skipped the live gate re-read; exit 2, this is not a full pass)'); process.exit(2); }
   if (g.ok && c.ok && (summary.unverified || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }
 const liveLabel = g.liveUnavailable ? 'UNAVAILABLE (skipped)' : !g.ok ? 'MISMATCH (' + g.reason + ')' : (g.degraded || g.stale || !g.tachiGuard) ? 'OK, DEGRADED (' + [g.degraded, g.stale && 'ens-cache', !g.tachiGuard && 'tachi-unreachable'].filter(Boolean).join(',') + ')' : 'OK';

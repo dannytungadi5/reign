@@ -22,3 +22,12 @@ test('LLM model string from a third party is sanitized and capped before it reac
     assert.ok(d.model.length <= 66); assert.doesNotMatch(d.model, /[<>"' =()]/);
   } finally { globalThis.fetch = real; }
 });
+test('a 5 KB multibyte model reply is capped by bytes before hashing and fits one HCS chunk', async () => {
+  const { decide, capBytes } = await import('../agent/src/decide.mjs');
+  assert.ok(Buffer.byteLength(capBytes('é'.repeat(5000), 400)) <= 400);
+  assert.ok(Buffer.byteLength(capBytes('日本'.repeat(3000), 400)) <= 400);
+  assert.equal(capBytes('short', 400), 'short');
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ model: 'm', choices: [{ message: { content: JSON.stringify({ toB: true, amount: 10, reasoning: '日'.repeat(5000) }) } }] }) });
+  try { const d = await decide({ score: 30 }, { maxPerAction: 100, maxPerDay: 1000, riskThreshold: 60 }, { A: '100', B: '100' }); assert.ok(Buffer.byteLength(d.reasoning) <= 400); } finally { globalThis.fetch = real; }
+});

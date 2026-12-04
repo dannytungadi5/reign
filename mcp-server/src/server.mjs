@@ -22,14 +22,14 @@ const MAX_BODY = 16 * 1024;
 const hits = new Map(); // ip -> [window start, count]
 function limited(ip) {
   const now = Date.now(); const h = hits.get(ip);
-  if (!h || now - h[0] > 60000) { hits.set(ip, [now, 1]); if (hits.size > 5000) hits.clear(); return false; }
+  if (!h || now - h[0] > 60000) { hits.set(ip, [now, 1]); if (hits.size > 5000) for (const [k, v] of hits) if (now - v[0] > 60000) hits.delete(k); return false; }
   return ++h[1] > 120;
 }
 function build() {
   const s = new McpServer({ name: 'reign', version: '1.0.0' });
   s.tool('getPolicy', 'The public mandate: policy hash, limits, guard addresses on both chains, HCS topic, and live ENS verification status (ENS vs guard vs HCS genesis).', {}, async () => {
     const gate = await cachedGate();
-    return json({ name: 'reign-agent.eth', policyHash: dep.policyHash, policy, guards: { hederaTestnet: dep.hederaTestnet.guard, tachiSignet: dep.tachiSignet.guard }, vaults: { hederaTestnet: dep.hederaTestnet.vault, tachiSignet: dep.tachiSignet.vault }, hcsTopic: dep.hederaTestnet.hcsTopic, ensVerification: { ok: gate.ok, reason: gate.reason, limitDiffs: gate.limitDiffs, stale: gate.stale, degraded: gate.degraded || null, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, localPolicyFile: gate.local } });
+    return json({ name: 'reign-agent.eth', gateCheckedAt: new Date(gateCache.at).toISOString(), policyHash: dep.policyHash, policy, guards: { hederaTestnet: dep.hederaTestnet.guard, tachiSignet: dep.tachiSignet.guard }, vaults: { hederaTestnet: dep.hederaTestnet.vault, tachiSignet: dep.tachiSignet.vault }, hcsTopic: dep.hederaTestnet.hcsTopic, ensVerification: { ok: gate.ok, reason: gate.reason, limitDiffs: gate.limitDiffs, stale: gate.stale, degraded: gate.degraded || null, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, localPolicyFile: gate.local } });
   });
   s.tool('getDecisionLog', 'Recent agent decisions read from the HCS audit log (newest last).', { limit: z.number().int().min(1).max(50).default(10), event: z.string().optional() }, async ({ limit, event }) => {
     const m = await readTopic(dep.hederaTestnet.hcsTopic);

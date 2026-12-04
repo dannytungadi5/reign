@@ -97,8 +97,9 @@ export async function ensGate({ dep, tachiRpcGuardHash, tachiReadUint }) {
     return va || vb;
   };
   const hu = async (sig) => BigInt(await hview(ethers.id(sig).slice(0, 10)));
-  res.vaultAllowed = (await hview(ethers.id('allowedTargets(address)').slice(0, 10) + dep.hederaTestnet.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== '0x' + '00'.repeat(32);
-  res.hederaLimits = { maxPerAction: await hu('maxPerAction()'), maxPerDay: await hu('maxPerDay()'), riskThreshold: await hu('riskThreshold()') };
+  try {
+  res.vaultAllowed = (await hview(ethers.id('allowedTargets(address)').slice(0, 10) + dep.hederaTestnet.vault.toLowerCase().replace(/^0x/, '').padStart(64, '0'))) !== '0x' + '00'.repeat(32); } catch (e) { if (/^hedera-rpc-disagree/.test(String(e.message))) return { ok: false, reason: 'hedera-rpc-disagree', ...res }; throw e; }
+  try { res.hederaLimits = { maxPerAction: await hu('maxPerAction()'), maxPerDay: await hu('maxPerDay()'), riskThreshold: await hu('riskThreshold()') }; } catch (e) { if (/^hedera-rpc-disagree/.test(String(e.message))) return { ok: false, reason: 'hedera-rpc-disagree', ...res }; throw e; }
   const bad = limitDiffs(res.hederaLimits, lp.limits).map((k) => 'hedera:' + k);
   // Tachi limits are always read when the Tachi guard hash was read. A caller that injects the hash source must also inject the limit reader, otherwise the result is marked degraded (never silently skipped).
   if (res.tachiGuard && tachiRpcGuardHash && !tachiReadUint) res.degraded = [res.degraded, 'tachi-limits-unchecked'].filter(Boolean).join(',');

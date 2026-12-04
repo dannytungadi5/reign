@@ -20,7 +20,7 @@ export async function decide(risk, policy, portfolio) {
     const j = await r.json();
     const txt = j.choices[0].message.content; const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     if (typeof o.toB !== 'boolean' || !Number.isInteger(o.amount) || o.amount < 0) throw new Error('llm bad shape');
-    return { toB: o.toB, amount: o.amount, reasoning: String(o.reasoning || '').slice(0, 300), model: String(j.model || LLM_MODEL).replace(/[^\w.:\/-]/g, '').slice(0, 60) + '@temp0', modelRequested: LLM_MODEL };
+    return { toB: o.toB, amount: o.amount, reasoning: capBytes(String(o.reasoning || ''), 400), model: String(j.model || LLM_MODEL).replace(/[^\w.:\/-]/g, '').slice(0, 60) + '@temp0', modelRequested: LLM_MODEL };
   } catch (e) {
     console.warn('[LLM FAILED -> rule-fallback]', e.message);
     return { ...ruleDecision(risk, policy, portfolio), fallbackReason: String(e.message) };
@@ -34,3 +34,6 @@ export function simulate(decision, risk, policy, vaultAddr, spentToday) {
   if (spentToday + decision.amount > policy.maxPerDay) return { result: 'deny', rule: 'daily' };
   return { result: 'allow', rule: 'within-policy' };
 }
+
+// Cap by UTF-8 bytes (not characters) so a multibyte reply cannot push the HCS message over one chunk. Cut before hashing.
+export function capBytes(s, n) { let b = Buffer.from(String(s), 'utf8'); if (b.length <= n) return String(s); b = b.subarray(0, n); let t = b.toString('utf8'); while (t.endsWith('\uFFFD')) t = t.slice(0, -1); return t; }

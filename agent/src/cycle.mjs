@@ -19,7 +19,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   if (!gate.ok) {
     // Availability problems (RPC down, unreadable source) are logged as gate-refusal, not as a mandate mismatch, so an infrastructure hiccup never reads as an attack in the immutable log.
     const cls = classify(gate.reason);
-    const l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
+    const recG = { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } };
+    let l; try { l = await logToHCS(ctx, recG); } catch (e) { l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: String(gate.reason).slice(0, 60) }, truncated: true }); }
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
