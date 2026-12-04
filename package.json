@@ -18,7 +18,8 @@
     "backtest": "node scripts/backtest.mjs",
     "test:agent": "node --test test/gate.test.mjs",
     "attack:tachi": "node scripts/attack-tachi.mjs",
-    "attack:hedera": "node scripts/attack-scenes.mjs"
+    "attack:hedera": "node scripts/attack-scenes.mjs",
+    "demo:mismatch": "node scripts/demo-mismatch.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
