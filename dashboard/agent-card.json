@@ -9,7 +9,7 @@
   },
   "skills": [
     { "id": "getPolicy", "description": "Read the mandate, the guards and the HCS audit topic" },
-    { "id": "verify", "description": "Recompute the four-place mandate match and the HCS hash chain" }
+    { "id": "verify", "description": "Recompute the five-source mandate match and the HCS hash chain" }
   ],
   "agents": ["executor.reign-agent.eth", "risk.reign-agent.eth", "tachi.reign-agent.eth"]
 }

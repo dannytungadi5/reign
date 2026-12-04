@@ -20,7 +20,7 @@ export async function decide(risk, policy, portfolio) {
     const j = await r.json();
     const txt = j.choices[0].message.content; const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
     if (typeof o.toB !== 'boolean' || !Number.isInteger(o.amount) || o.amount < 0) throw new Error('llm bad shape');
-    return { toB: o.toB, amount: o.amount, reasoning: String(o.reasoning || '').slice(0, 300), model: (j.model || LLM_MODEL) + '@temp0', modelRequested: LLM_MODEL };
+    return { toB: o.toB, amount: o.amount, reasoning: String(o.reasoning || '').slice(0, 300), model: String(j.model || LLM_MODEL).replace(/[^\w.:\/-]/g, '').slice(0, 60) + '@temp0', modelRequested: LLM_MODEL };
   } catch (e) {
     console.warn('[LLM FAILED -> rule-fallback]', e.message);
     return { ...ruleDecision(risk, policy, portfolio), fallbackReason: String(e.message) };
