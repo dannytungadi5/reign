@@ -1,0 +1,35 @@
+{
+  "note": "Guard v2 (experimental, parallel). v1 in deployments.json is the main evidence and is untouched.",
+  "vault": "0x61562d514fe7f3659c6c7abb69808f266a67427f",
+  "deployTxs": {
+    "V2-VAULT-DEPLOY": {
+      "hash": "0x0495e521136e1170b759b943fbf0d508b367032ff12f0d1bd59805b7ef77c98d",
+      "status": 1
+    },
+    "V2-GUARD-DEPLOY": {
+      "hash": "0x5e75630f2273dd4cc29ab359eb917e606749b2cf0ae8892db6a83c2b04f2f835",
+      "status": 1
+    },
+    "V2-VAULT-SETGUARD": {
+      "hash": "0x8ed8eab9d66f236897ca931559433f3e4de8ffb51daea4691d693390fad303b4",
+      "status": 1
+    }
+  },
+  "guard": "0x74dd6ea4d1ab36fe322d788b311057d14fc24f6e",
+  "policyHash": "0x0f49297d319db17c40fe11c8b0fcdff54006e264db2bf7c420965676193d680d",
+  "guardCodeHash": "0xd20e8e7b991b3dc721d76a81e61b0e52441f873e77ad1b055b7a768352e2b1b2",
+  "demoTxs": {
+    "V2-ALLOW": {
+      "hash": "0xeda9df885c4a55dff857e4f9fd07065eec700e37e71711effb21044c3521eb12",
+      "status": 1,
+      "inner": 100000,
+      "declared": 100000
+    },
+    "V2-DENY-AMOUNT-BINDING": {
+      "hash": "0xf141815e02f1b9eeaf836e799a4724ff4ae631267263de78ff4e72d370c1cd0c",
+      "status": 0,
+      "inner": 900000,
+      "declared": 100000
+    }
+  }
+}
