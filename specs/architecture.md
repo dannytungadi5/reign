@@ -15,7 +15,7 @@ An autonomous agent manages a vault. It may act only inside a public mandate. Th
 | ENS `reign-agent.eth` | Sepolia (ENSv2) | Agent identity and the published mandate (`agent-context`, `reign.*` records). |
 | HCS topic | Hedera testnet | Hash-chained decision log. Submit key = agent key. |
 | Agent | `agent/` | Cycle: gate, data, risk, decide, simulate, attest, execute, log. |
-| MCP server | `mcp-server/` | `getPolicy`, `getDecisionLog`, `verifyChain`. |
+| MCP server | `mcp-server/` | `getPolicy`, `getDecisionLog`, `getVault`, `verifyChain`. |
 | Dashboard | `dashboard/` | Read-only view: mandate, decisions, enforcement. |
 
 ## 3. PolicyGuard

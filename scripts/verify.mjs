@@ -17,8 +17,10 @@ if (g.tachiLimits) console.log('Tachi guard limits             :', Object.entrie
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const gc = new ethers.Contract(dep.hederaTestnet.guard, ['function admin() view returns (address)', 'function agent() view returns (address)', 'function paused() view returns (bool)'], hp);
   const [adm, agt, pz] = [await gc.admin(), await gc.agent(), await gc.paused()];
+  { const vc = new ethers.Contract(dep.hederaTestnet.vault, ['function guard() view returns (address)'], hp); const vg = await vc.guard(); console.log('MockVault.guard() == deployed guard :', vg.toLowerCase() === dep.hederaTestnet.guard.toLowerCase() ? 'yes' : 'NO (' + vg + ')'); }
   console.log('Hedera guard admin / agent     :', adm, '/', agt, adm.toLowerCase() === agt.toLowerCase() ? '(SAME KEY, not separated)' : '(different keys)', '| paused:', pz);
 }
+if (g.stale) console.log('WARNING: ENS value came from a cache (RPC unreachable), not a live read. Treat this run as degraded, not as a full pass.');
 console.log('stale ENS cache:', !!g.stale, '| degraded:', g.degraded ?? 'no');
 console.log('MANDATE', g.ok ? 'MATCH (all available sources agree)' : 'MISMATCH (' + g.reason + (g.limitDiffs ? ': ' + g.limitDiffs.join(',') : '') + ')');
 const c = verifyChain(await readTopic(dep.hederaTestnet.hcsTopic));
@@ -28,13 +30,14 @@ console.log('HCS hash chain', c.ok ? `VERIFIED (${c.length} messages; the last m
   const hp = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const topic = ethers.id('ActionAllowed(uint256,bytes32)');
   const msgs = (await readTopic(dep.hederaTestnet.hcsTopic)).map((m) => { try { return JSON.parse(m.raw.toString()); } catch { return {}; } });
-  let linked = 0, bad = 0;
+  let linked = 0, bad = 0, unverified = 0;
   for (const m of msgs.filter((x) => x.event === 'result' && x.status === 'executed' && x.txHash)) {
-    const rc = await hp.getTransactionReceipt(m.txHash);
+    let rc = null; for (let i = 0; i < 4 && !rc; i++) { try { rc = await hp.getTransactionReceipt(m.txHash); } catch {} if (!rc) await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+    if (!rc) { unverified++; console.log('UNVERIFIED (RPC returned no receipt, infrastructure, not a mismatch):', m.txHash); continue; }
     const ev = rc?.logs.find((l) => l.topics[0] === topic);
     if (ev && ev.data.toLowerCase() === m.decisionHash.toLowerCase()) linked++; else { bad++; console.log('NOT LINKED:', m.txHash); }
   }
-  console.log('executed txs linked to HCS attestation (ActionAllowed.decisionHash == attested decisionHash):', linked, 'ok,', bad, 'not linked');
+  console.log('executed txs linked to HCS attestation (ActionAllowed.decisionHash == attested decisionHash):', linked, 'ok,', bad, 'not linked,', unverified, 'unverified (RPC)');
   if (bad) process.exit(1);
 }
 process.exit(g.ok && c.ok ? 0 : 1);

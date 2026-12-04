@@ -76,7 +76,7 @@ export async function ensGate({ dep, tachiRpcGuardHash }) {
   const go = g ? JSON.parse(g.raw.toString()) : null;
   res.hcsGenesis = go && go.t === 'genesis' ? go.policyHash.toLowerCase() : null;
   const lp = localPolicy(); res.local = lp.hash;
-  try { const pj = judge(await policyEvents(dep.hederaTestnet.guard, MIRROR), lp.hash); if (!pj.ok) return { ok: false, reason: pj.reason, ...res }; } catch { res.degraded = [res.degraded, 'policy-events-unreadable'].filter(Boolean).join(','); }
+  try { const pj = judge(await policyEvents(dep.hederaTestnet.guard, MIRROR), lp.hash); if (!pj.ok) return { ok: false, reason: pj.reason, ...res }; } catch { return { ok: false, reason: 'policy-events-unreadable', ...res }; } // fail closed: the PolicyChanged check could not run
   const cmp = compareSources(res);
   if (!cmp.ok) return { ...cmp, ...res };
   // limits: the hash alone does not cover setPolicy(sameHash, newCaps), so compare the caps themselves.

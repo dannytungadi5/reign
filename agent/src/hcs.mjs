@@ -24,7 +24,7 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
     let prev = null;
     for (let i = 0; i < 5 && !prev; i++) { const m = await readTopic(topic); if (m.length) prev = m[m.length - 1]; else await new Promise((r) => setTimeout(r, 2000)); }
     if (!prev) throw new Error('HCS topic has no messages (no genesis); refusing to write');
-    const msg = JSON.stringify({ prevHash: sha(prev.raw), ...body });
+    const msg = JSON.stringify({ ...body, prevHash: sha(prev.raw) });
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
     const client = Client.forTestnet().setOperator(accountId, key);
     const tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(msg).execute(client);

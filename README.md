@@ -2,6 +2,8 @@
 
 **The mandate reigns. The agent is reined in.**
 
+This is a testnet reference implementation of the mandate mechanism. The vault is a mock (see Honest limits); what is real is the enforcement, the cross-checks and the evidence.
+
 Reign is an autonomous vault agent that can only act inside a public mandate. The mandate is one policy file. Its hash is published in four places, and the agent re-checks all four, plus the local policy file and the guards' onchain limits, before every action:
 
 1. the **ENS** record of `reign-agent.eth` (Sepolia, ENSv2)
