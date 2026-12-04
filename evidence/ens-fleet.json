@@ -1,0 +1,21 @@
+{
+  "fleet": {
+    "executor.reign-agent.eth": {
+      "address": "0xC3505824726780130BF103809507a128863a768c",
+      "role": "executor",
+      "eacStatusKey": "reign.status"
+    },
+    "risk.reign-agent.eth": {
+      "address": "0x4378f95Eb0135C5285756c4cA99b247db81a243f",
+      "role": "risk-analyst",
+      "eacStatusKey": "reign.status"
+    },
+    "tachi.reign-agent.eth": {
+      "address": "0xC3505824726780130BF103809507a128863a768c",
+      "role": "tachi-executor",
+      "eacStatusKey": "reign.status"
+    }
+  },
+  "analyst": "0x4378f95Eb0135C5285756c4cA99b247db81a243f",
+  "consentExpiresAt": 1811907318
+}

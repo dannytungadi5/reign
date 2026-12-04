@@ -7,6 +7,7 @@ import { computeRisk } from './risk.mjs';
 import { decide, simulate } from './decide.mjs';
 import { logToHCS } from './hcs.mjs';
 import { ensGate } from './ens.mjs';
+import { classify } from './classify.mjs';
 const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
 export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
   const H = dep.hederaTestnet;
@@ -16,8 +17,8 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   try { gate = await ensGate({ dep }); } catch (e) { gate = { ok: false, reason: 'gate-error: ' + String(e.message).slice(0, 120) }; }
   if (!gate.ok) {
     // Availability problems (RPC down, unreadable source) are logged as gate-refusal, not as a mandate mismatch, so an infrastructure hiccup never reads as an attack in the immutable log.
-    const avail = /^(gate-error|ens-unreachable|policy-events-unreadable|missing-source|hedera-guard-unreadable)/.test(String(gate.reason));
-    const l = await logToHCS(ctx, { ...base, event: avail ? 'gate-refusal' : 'mandate-mismatch', class: avail ? 'availability' : 'tamper', gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
+    const cls = classify(gate.reason);
+    const l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, local: gate.local, limitDiffs: gate.limitDiffs } });
     return { status: 'refused', reason: gate.reason, hcs: l };
   }
   // Optional strict mode: refuse to act while the Tachi guard cannot be read (default stays degraded Hedera-only, logged).
@@ -48,7 +49,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
     let drift = null;
     try { const g2 = await ensGate({ dep }); if (!g2.ok) drift = g2.reason; else if (await new ethers.Contract(H.guard, ['function paused() view returns (bool)'], provider).paused()) drift = 'paused'; } catch (e) { drift = 'recheck-failed: ' + String(e.message).slice(0, 80); }
-    if (drift) { const l = await logToHCS(ctx, { ...base, event: 'policy-drift', decisionHash, reason: drift }); return { status: 'refused', reason: 'policy-drift: ' + drift, hcsPre: pre, hcs: l }; }
+    if (drift) { const cd = drift === 'paused' ? { event: 'policy-drift', class: 'paused' } : classify(drift); const l = await logToHCS(ctx, { ...base, event: cd.event === 'mandate-mismatch' ? 'policy-drift' : cd.event, class: cd.class, decisionHash, reason: drift }); return { status: 'refused', reason: 'policy-drift: ' + drift, hcsPre: pre, hcs: l }; }
     try {
       const tx = await guard.proposeAndExecute(H.vault, decision.amount, decision.toB, risk.score, decisionHash, { gasLimit: 400000 });
       txHash = tx.hash;

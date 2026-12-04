@@ -1,6 +1,8 @@
 // Live market data (CoinGecko public REST) with a file cache and a hard staleness limit.
 import fs from 'fs';
-const CACHE = process.env.REIGN_CACHE || '/tmp/reign-data-cache.json';
+import os from 'os';
+import path from 'path';
+const CACHE = process.env.REIGN_CACHE || path.join(os.tmpdir(), 'reign-data-cache.json');
 export const STALE_MAX_MS = Number(process.env.STALE_MAX_MS || 30 * 60 * 1000);
 export async function fetchLiveData({ coin = 'hedera-hashgraph' } = {}) {
   try {
@@ -9,7 +11,7 @@ export async function fetchLiveData({ coin = 'hedera-hashgraph' } = {}) {
     const j = await r.json();
     const m = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coin}&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`, { signal: AbortSignal.timeout(15000) }).then((x) => x.json()).catch(() => ({}));
     const d = { fetchedAt: Date.now(), prices: j.prices.map((p) => p[1]), volumes: j.total_volumes.map((p) => p[1]), spot: m[coin] || null };
-    fs.writeFileSync(CACHE + '.tmp', JSON.stringify(d)); fs.renameSync(CACHE + '.tmp', CACHE); // atomic replace
+    try { fs.writeFileSync(CACHE + '.tmp', JSON.stringify(d)); fs.renameSync(CACHE + '.tmp', CACHE); } catch { /* a failed cache write must not discard good live data */ } // atomic replace
     return { ...d, age: 0, source: 'live' };
   } catch (e) {
     if (!fs.existsSync(CACHE)) throw e;

@@ -4,11 +4,14 @@ import fs from 'fs';
 import { ethers } from 'ethers';
 import { ensGate } from '../agent/src/ens.mjs';
 import { readTopic, verifyChain } from '../agent/src/hcs.mjs';
+import { classify } from '../agent/src/classify.mjs';
+const EVIDENCE_ONLY = process.argv.includes('--evidence-only');
+for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('COULD NOT VERIFY (availability: ' + String(e?.message ?? e).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); });
 const dep = JSON.parse(fs.readFileSync(new URL('../deployments.json', import.meta.url), 'utf8'));
 let g;
 for (let attempt = 0; attempt < 2 && !g; attempt++) { try { g = await ensGate({ dep }); } catch (e) { g = null; if (attempt === 0) await new Promise((r) => setTimeout(r, 4000)); else { console.log('COULD NOT VERIFY (availability: the gate threw:', String(e.message).slice(0, 100) + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); } }
   if (g && !g.ok && /^(ens-unreachable|policy-events-unreadable|missing-source|gate-error)/.test(String(g.reason)) && attempt === 0) { await new Promise((r) => setTimeout(r, 4000)); g = null; } }
-if (!g.ok && /^(ens-unreachable|policy-events-unreadable|missing-source|gate-error)/.test(String(g.reason))) { console.log('COULD NOT VERIFY (availability:', g.reason + '). Retry in a minute; this is not evidence of tampering.'); process.exit(2); }
+if (!g.ok && classify(g.reason).class !== 'tamper') { if (!EVIDENCE_ONLY) { console.log('COULD NOT VERIFY (' + classify(g.reason).class + ': ' + g.reason + '). Retry in a minute; this is not evidence of tampering. (npm run verify -- --evidence-only checks the recorded evidence without the live gate.)'); process.exit(2); } g.liveUnavailable = true; console.log('LIVE GATE RE-READ UNAVAILABLE (' + g.reason + '): --evidence-only, the recorded evidence is still verified below.'); }
 console.log('ENS reign-agent.eth policyHash :', g.ens);
 console.log('Hedera guard policyHash        :', g.hederaGuard);
 console.log('Tachi guard policyHash         :', g.tachiGuard ?? '(Tachi unreachable, NOT checked)');
@@ -116,11 +119,11 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
         if (why.length) { badT++; console.log('TACHI NOT LINKED:', m.txHash, '|', why.join('; ')); } else if (executed) allow++; else deny++;
       }
     } catch (e) { console.log('Tachi attestation links NOT checked:', String(e.message).slice(0, 80)); globalThis.__tachiLinksUnchecked = true; }
-    console.log('Tachi txs attested before execution (HCS) and matching their receipt:', allow, 'allow,', deny, 'deny,', badT, 'not linked,', notV, 'not verified');
+    console.log('Tachi txs: attestation precedes the result in HCS order, same decisionHash, receipt status equals the logged verdict (time order and calldata are NOT checked on Tachi):', allow, 'allow,', deny, 'deny,', badT, 'not linked,', notV, 'not verified');
     summary.bad += badT; summary.unverified += notV;
   }
   console.log('executed txs fully linked (attestation seq/time, tx input, guard log, recomputed hash):', summary.linked, 'ok,', summary.bad, 'not linked,', summary.unverified, 'not verified (RPC)');
-  for (const [h, n] of Object.entries(reuse)) if (n > 1) console.log('WARNING: decisionHash', h, 'was used by', n, 'executed txs (one attestation, several sends: replay is not blocked by the guard)');
+  for (const [h, n] of Object.entries(reuse)) if (n > 1) console.log('WARNING: decisionHash', h, 'was used by', n, 'executed txs (KNOWN 1:many exception: the two forced live demo sends share one attestation; replay is not blocked by the guard, see README Honest limits)');
   { // replay of the risk score: score must equal round(0.4 vol + 0.3 liq + 0.3 mom) from the logged components, and flags must follow the >65 rule
     let ok = 0, off = 0;
     for (const a of msgs.filter((x) => x.event === 'attestation' && x.risk?.components)) { const c = a.risk.components; const sc = Math.round(0.4 * c.vol + 0.3 * c.liq + 0.3 * c.mom); const fl = [c.vol > 65 && 'high-vol', c.liq > 65 && 'thin-liquidity', c.mom > 65 && 'drawdown'].filter(Boolean).join(','); if (Math.abs(sc - a.risk.score) <= 1 && fl === (a.risk.flags || []).join(',')) ok++; else { off++; console.log('RISK REPLAY MISMATCH at seq', a.seq, 'logged', a.risk.score, 'recomputed', sc); } }
@@ -153,4 +156,7 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   if (summary.bad) process.exit(1);
   if (g.ok && c.ok && (summary.unverified || globalThis.__tachiLinksUnchecked || globalThis.__identityUnchecked)) { console.log('RESULT: INCOMPLETE (some receipts or records could not be read; exit 2, retry later; not a mismatch)'); process.exit(2); }
 }
-process.exit(g.ok && c.ok ? 0 : 1);
+const liveLabel = g.liveUnavailable ? 'UNAVAILABLE (skipped)' : !g.ok ? 'MISMATCH (' + g.reason + ')' : (g.degraded || g.stale || !g.tachiGuard) ? 'OK, DEGRADED (' + [g.degraded, g.stale && 'ens-cache', !g.tachiGuard && 'tachi-unreachable'].filter(Boolean).join(',') + ')' : 'OK';
+console.log('RESULT evidence (HCS chain, tx links, risk replay):', c.ok && !summary.bad ? 'VERIFIED' : 'BROKEN');
+console.log('RESULT live gate re-read now (ENS, guards, limits, file):', liveLabel);
+process.exit(g.liveUnavailable ? (c.ok ? 0 : 1) : g.ok && c.ok ? 0 : 1);

@@ -1,0 +1,15 @@
+{
+  "name": "Reign",
+  "description": "An agent that manages a vault under a public mandate. The mandate (specs/policy.json) is hashed, pinned in ENS, both guard contracts and an HCS genesis message, and the agent refuses to act if any copy differs.",
+  "ens": "reign-agent.eth",
+  "url": "https://github.com/dannytungadi5/reign",
+  "endpoints": {
+    "mcp": "https://reign-46bf.onrender.com/mcp",
+    "web": "https://dannytungadi5.github.io/reign/dashboard/"
+  },
+  "skills": [
+    { "id": "getPolicy", "description": "Read the mandate, the guards and the HCS audit topic" },
+    { "id": "verify", "description": "Recompute the four-place mandate match and the HCS hash chain" }
+  ],
+  "agents": ["executor.reign-agent.eth", "risk.reign-agent.eth", "tachi.reign-agent.eth"]
+}

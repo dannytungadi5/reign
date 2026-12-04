@@ -13,6 +13,7 @@ import { computeRisk } from '../agent/src/risk.mjs';
 import { simulate } from '../agent/src/decide.mjs';
 import { logToHCS } from '../agent/src/hcs.mjs';
 import { acquire, release } from '../agent/src/lock.mjs';
+import { classify } from '../agent/src/classify.mjs';
 const mode = process.argv[2];
 if (!['allow', 'deny'].includes(mode)) { console.error('usage: tachi-cycle.mjs allow|deny'); process.exit(2); }
 const keys = JSON.parse(fs.readFileSync(process.env.KEYS, 'utf8'));
@@ -26,7 +27,7 @@ try {
   const ctx = { topic: H.hcsTopic, accountId: H.account, agentKeyHex: keys.agent.privateKey };
   const base = { decisionId: randomUUID(), ts: new Date().toISOString(), agent: 'reign-agent.eth', trigger: 'tachi-' + mode, chain: 'tachi-signet' };
   const gate = await ensGate({ dep });
-  if (!gate.ok) { console.log('gate refused:', gate.reason); process.exit(1); }
+  if (!gate.ok) { const cls = classify(gate.reason); console.log('gate refused:', gate.reason, '(' + cls.class + ')'); try { await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: gate.reason } }); } catch {} process.exitCode = 1; throw new Error('gate-refused'); }
   const risk = computeRisk(await fetchLiveData());
   const toB = true, amount = mode === 'allow' ? 100000 : policy.maxPerAction + 1;
   const reasoning = `scripted tachi ${mode} demo: move ${amount} units to strategy B at risk ${risk.score}`;
@@ -56,4 +57,4 @@ try {
   const post = await logToHCS(ctx, { ...base, event: 'result', decisionHash, policy: { result: executed ? 'allow' : 'deny', rule: executed ? 'within-policy' : sim.rule }, status: executed ? 'executed' : 'reverted-onchain', txHash: hash, chain: 'tachi-signet' });
   console.log('result logged: HCS seq', post.seq, '| expected', mode, '| got', executed ? 'allow' : 'deny');
   if (executed !== (mode === 'allow')) process.exitCode = 1;
-} finally { release(token); }
+} catch (e) { if (e.message !== 'gate-refused') { console.error('tachi cycle error:', e.message); process.exitCode = 1; } } finally { release(token); }

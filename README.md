@@ -24,6 +24,8 @@ npm run verify
 
 This resolves `reign-agent.eth`, reads the policy hash, compares it with both guards, the HCS genesis and `keccak256(specs/policy.json)`, checks that both guards' onchain limits equal the limits in `policy.json`, and recomputes the HCS hash chain from raw mirror-node bytes. It prints whether the ENS cache was stale or Tachi was unreachable (degraded). Expected: `MANDATE MATCH` and `HCS hash chain VERIFIED`. `npm i` itself takes longer than the verify step.
 
+`npm run verify -- --evidence-only` checks the recorded evidence (HCS chain, tx links, risk replay) without the live gate, so a flaky RPC for the ENS or guard reads does not hide a good evidence trail; the output ends with two separate RESULT lines (evidence, live gate). The single `mandate-mismatch` in the HCS log (seq 8) is the deliberate ENS tamper rehearsal (`npm run demo:mismatch`), not an incident.
+
 Live dashboard (recomputes the chain in your browser): https://dannytungadi5.github.io/reign/dashboard/
 
 ## What is deployed
@@ -46,7 +48,9 @@ See `deployments.json`. Summary:
 ```
 every cycle:
   ENS gate     resolve own record; compare ENS, Hedera guard, Tachi guard, HCS genesis
-               mismatch -> refuse, log "mandate-mismatch" to HCS
+               real mismatch -> refuse, log "mandate-mismatch" (class tamper) to HCS
+               unreadable source or two RPCs disagree -> refuse, log "gate-refusal" (class availability / inconsistent)
+               only an unreachable Tachi guard runs degraded (logged); REIGN_REQUIRE_TACHI=1 refuses instead
                ENS read via 2 Sepolia RPCs (must agree); all down -> 3 retries, then last-known-good (max 15 min) with a stale flag
   data         CoinGecko (cached, refuses to act on stale data)
   risk         0.40 volatility + 0.30 liquidity + 0.30 momentum, 0-100 (agent/src/risk.mjs)
@@ -118,7 +122,7 @@ This is a reference implementation of the mandate mechanism, not a product. To m
 - Between the final re-check and the transaction there is still a short window; the agent re-reads the mandate (ENS, hashes, limits, allowlist) and the paused flag of the Hedera guard right before sending (the Tachi cycle script checks the Tachi hash and limits, not its allowlist or paused flag) and aborts with a `policy-drift` HCS log, but only the guard enforces at execution time.
 - Mandate change = new deployment. Changing the policy is `setPolicy` plus ENS plus a new genesis; the agent and `npm run watch:policy` treat any `setPolicy` after deployment as a refusal, so the supported path for a changed mandate is a new deployment and new genesis, not an in-place edit.
 - Demo scale: the caps (1,000,000 per action, 2,500,000 per day) are accounting units, not real value.
-- The Tachi side has no HCS-style attestation: its attestations live on Hedera HCS only, so the Tachi leg is checked by guard state and transactions, not by an attestation chain.
+- Tachi has no log of its own; its attestations are on Hedera HCS. `npm run verify` checks, for each Tachi tx, the attestation order in HCS, the decisionHash and the receipt status against the logged verdict. It does not check time order or decode the Tachi calldata.
 - The cycle lock is per machine (a file with an owner token); two machines running cycles would not see each other.
 - A target allowlisted by mistake that is not the vault (for example an EOA) makes `target.call` succeed with no money moved, and `ActionAllowed` still fires; `npm run verify` pins the guard to the known vault. A zero policy hash at construction would emit no `PolicyChanged` event; the gate would report `policy-events-empty` and run degraded (hash and limit comparisons still apply); the deployed guards were built with the real hash.
 - The agent treats a stored `spentToday` as 0 once the 24h window has ended, because the guard only resets it inside the next allowed action.

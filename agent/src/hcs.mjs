@@ -38,7 +38,10 @@ export function logToHCS({ topic, accountId, agentKeyHex }, body) {
     let prev = null;
     for (let i = 0; i < 5 && !prev; i++) { prev = await readLast(topic).catch(() => null); if (!prev) await new Promise((r) => setTimeout(r, 2000)); }
     if (!prev) throw new Error('HCS topic has no messages (no genesis); refusing to write');
-    const msg = JSON.stringify({ ...body, prevHash: sha(prev.raw) });
+    let msg = JSON.stringify({ ...body, prevHash: sha(prev.raw) });
+    // One HCS message must stay a single chunk (the prevHash chain assumes one mirror message per write): shorten free text if needed, else refuse.
+    if (Buffer.byteLength(msg) > 1000) { const cut = (v) => (typeof v === 'string' && v.length > 80 ? v.slice(0, 80) + '...' : v); msg = JSON.stringify({ ...body, reason: cut(body.reason), reasoning: cut(body.reasoning), prevHash: sha(prev.raw) }); }
+    if (Buffer.byteLength(msg) > 1024) throw new Error('HCS message would exceed one 1 KB chunk (' + Buffer.byteLength(msg) + ' bytes); refusing so the hash chain stays single-chunk');
     const key = PrivateKey.fromStringECDSA(agentKeyHex.replace(/^0x/, ''));
     const client = Client.forTestnet().setOperator(accountId, key);
     const tx = await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(msg).execute(client);
