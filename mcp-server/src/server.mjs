@@ -10,10 +10,25 @@ import { ethers } from 'ethers';
 const dep = JSON.parse(fs.readFileSync(new URL('../../deployments.json', import.meta.url), 'utf8'));
 const policy = JSON.parse(fs.readFileSync(new URL('../../specs/policy.json', import.meta.url), 'utf8'));
 const json = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 2) }] });
+// getPolicy runs a multi-RPC gate; cache it briefly so the endpoint cannot be used to hammer the public RPCs.
+let gateCache = { at: 0, v: null };
+async function cachedGate() {
+  if (gateCache.v && Date.now() - gateCache.at < 45000) return gateCache.v;
+  const v = await ensGate({ dep }).catch((e) => ({ ok: false, reason: String(e.message) }));
+  gateCache = { at: Date.now(), v };
+  return v;
+}
+const MAX_BODY = 16 * 1024;
+const hits = new Map(); // ip -> [window start, count]
+function limited(ip) {
+  const now = Date.now(); const h = hits.get(ip);
+  if (!h || now - h[0] > 60000) { hits.set(ip, [now, 1]); if (hits.size > 5000) hits.clear(); return false; }
+  return ++h[1] > 120;
+}
 function build() {
   const s = new McpServer({ name: 'reign', version: '1.0.0' });
   s.tool('getPolicy', 'The public mandate: policy hash, limits, guard addresses on both chains, HCS topic, and live ENS verification status (ENS vs guard vs HCS genesis).', {}, async () => {
-    const gate = await ensGate({ dep }).catch((e) => ({ ok: false, reason: String(e.message) }));
+    const gate = await cachedGate();
     return json({ name: 'reign-agent.eth', policyHash: dep.policyHash, policy, guards: { hederaTestnet: dep.hederaTestnet.guard, tachiSignet: dep.tachiSignet.guard }, vaults: { hederaTestnet: dep.hederaTestnet.vault, tachiSignet: dep.tachiSignet.vault }, hcsTopic: dep.hederaTestnet.hcsTopic, ensVerification: { ok: gate.ok, reason: gate.reason, limitDiffs: gate.limitDiffs, stale: gate.stale, degraded: gate.degraded || null, ens: gate.ens, hederaGuard: gate.hederaGuard, tachiGuard: gate.tachiGuard, hcsGenesis: gate.hcsGenesis, localPolicyFile: gate.local } });
   });
   s.tool('getDecisionLog', 'Recent agent decisions read from the HCS audit log (newest last).', { limit: z.number().int().min(1).max(50).default(10), event: z.string().optional() }, async ({ limit, event }) => {
@@ -35,13 +50,26 @@ function build() {
   return s;
 }
 const PORT = Number(process.env.PORT || 8787);
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e && e.message));
 http.createServer(async (req, res) => {
-  if (req.url === '/health') { res.end('ok'); return; }
-  if (!req.url.startsWith('/mcp')) { res.statusCode = 404; res.end(); return; }
-  const server = build();
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  res.on('close', () => { transport.close(); server.close(); });
-  await server.connect(transport);
-  let body = ''; for await (const c of req) body += c;
-  await transport.handleRequest(req, res, body ? JSON.parse(body) : undefined);
+  try {
+    if (req.url === '/health') { res.end('ok'); return; }
+    const path = req.url.split('?')[0];
+    if (path !== '/mcp' && path !== '/mcp/') { res.statusCode = 404; res.end(); return; }
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (limited(ip)) { res.statusCode = 429; res.end('rate limited'); return; }
+    if (Number(req.headers['content-length'] || 0) > MAX_BODY) { res.statusCode = 413; res.end('body too large'); return; }
+    let body = ''; let size = 0;
+    for await (const c of req) { size += c.length; if (size > MAX_BODY) { res.statusCode = 413; res.end('body too large'); return; } body += c; }
+    let parsed;
+    try { parsed = body ? JSON.parse(body) : undefined; } catch { res.statusCode = 400; res.end('bad json'); return; }
+    const server = build();
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.on('close', () => { transport.close(); server.close(); });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, parsed);
+  } catch (e) {
+    console.error('request error', e && e.message);
+    if (!res.headersSent) { res.statusCode = 500; res.end('error'); } else res.end();
+  }
 }).listen(PORT, () => console.log('reign mcp on :' + PORT + '/mcp'));

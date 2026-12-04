@@ -8,4 +8,5 @@ COPY specs ./specs
 COPY deployments.json ./
 ENV PORT=10000
 EXPOSE 10000
+USER node
 CMD ["node", "mcp-server/src/server.mjs"]
