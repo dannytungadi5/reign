@@ -85,9 +85,9 @@ Hosted (Render free tier, may take up to ~50s to wake): `https://reign-46bf.onre
 
 ## Prize mapping
 
-- **ENS** (`reign-agent.eth`): the ENS record is load-bearing. The agent reads its own mandate from ENS every cycle and refuses to act on a mismatch.
-- **Hedera**: HCS hash-chained audit log with a submit-key-protected topic, plus the PolicyGuard and vault on Hedera testnet.
-- **Tachi**: the same guard on Tachi Signet, Tachi VTXOs paying for guarded EVM transactions signed by the agent key, allow and deny both onchain.
+- **ENS, "Best Integration of AI Agents with ENSv2"**: `reign-agent.eth` is registered on Sepolia (ENSv2) with its own PermissionedResolver. The name is the agent's public identity and the source of its mandate: `agent-context` plus `reign.*` text records. The agent resolves its own record every cycle and refuses to act on a mismatch (not a cosmetic record). Live demo: the dashboard resolves ENS in your browser, and `npm run demo:mismatch` shows the refusal. No hard-coded policy values at runtime.
+- **Hedera, "Smartest DeFi Agent"**: an AI agent decides and executes vault rebalances on Hedera testnet through the guard. Extras covered: live data (CoinGecko), guardrails (onchain spending limits, allowlist, risk threshold), decision audit trail on HCS (hash-chained, attested before execution). How decisions are made: see "How it works" and `agent/src/`.
+- **Tachi, "Best Agentic App on Bitcoin with Tachi"**: the "guarded agentic DeFi" idea. The same PolicyGuard runs on Tachi Signet, paid with Tachi VTXOs. One allowed and several rejected actions are onchain, including the agent key trying to bypass the guard.
 
 ## Honest limits
 

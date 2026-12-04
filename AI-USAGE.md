@@ -1,7 +1,27 @@
 # AI usage
 
-- **Code**: written with an AI coding agent (Instinct, an autonomous assistant acting for the team) under the team's direction. The contracts, deploy scripts, agent loop, MCP server and dashboard were generated, run and verified by that agent against live testnets. Tests and onchain transactions are the evidence, not the generation.
-- **Design review**: the architecture and threat model were reviewed in several rounds with general-purpose LLM assistants before the build. Their suggestions that shaped the code: revert-style denial on both chains, `setPolicy` admin-only, HCS topic with a submit key, raw-byte hash chaining, ENS checked every cycle.
-- **Runtime AI**: the agent calls a free LLM endpoint to size each move (temperature 0, model name recorded in every HCS attestation). A deterministic rule fallback runs if the LLM fails, and the fallback is logged, never silent. The LLM cannot override the guard.
-- **Prompt**: `prompts/decision.md`.
-- **Not AI**: the policy hash, the guard's checks, and the hash chain verification are deterministic code.
+Summary: AI tools were used heavily. The human owner set the idea, the mandate design, every product decision and the verification standard; an AI coding agent wrote most of the code under that direction.
+
+## Where AI was used, by file
+
+| Path | AI involvement |
+|---|---|
+| `contracts/` (PolicyGuard, MockVault, DecoyRebalancer) | Written by the AI coding agent from a human-approved spec (denial style, no immutables, guard-only path, rolling daily cap). Compiled and tested against live chains. |
+| `test/` | AI-written, run by the agent. |
+| `scripts/` (deploy, demo, attack scenes, verify, ENS records, backtest) | AI-written, executed against live testnets by the agent; results are the onchain transactions in `deployments.json`. |
+| `agent/` (ENS gate, data, risk, decision, HCS chain) | AI-written to the human-approved spec (`decisions.md`, `specs/`). |
+| `mcp-server/`, `dashboard/` | AI-written. |
+| `README.md`, `decisions.md` | AI-drafted, human-reviewed. |
+| Demo video narration | Human. |
+
+## Human role
+
+Project idea and name, choice of tracks and chains, the mandate design and limits, the decision to publish the policy hash in four places, account setup and approvals (faucets, accounts, keys), and the review of design options produced in several rounds with general-purpose LLM assistants before the build.
+
+## Runtime AI
+
+The agent calls a free LLM endpoint to size each move (temperature 0, model name recorded in every HCS attestation). A deterministic rule fallback runs if the LLM fails and is logged, never silent. The LLM cannot override the guard. Prompt: `prompts/decision.md`.
+
+## Not AI
+
+The policy hash, the guard's checks, and the hash chain verification are deterministic code.
