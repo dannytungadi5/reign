@@ -8,6 +8,7 @@ import { decide, simulate } from './decide.mjs';
 import { logToHCS } from './hcs.mjs';
 import { ensGate } from './ens.mjs';
 import { classify } from './classify.mjs';
+import { analystSign, checkAnalyst, compact } from './analyst.mjs';
 const sha = (s) => '0x' + createHash('sha256').update(s).digest('hex');
 export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cron' }) {
   const H = dep.hederaTestnet;
@@ -27,6 +28,16 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   if (isStale(data)) { const l = await logToHCS(ctx, { ...base, event: 'stale-data-refusal', ageMs: data.age }); return { status: 'refused', reason: 'stale-data', hcs: l }; }
   let risk;
   try { risk = computeRisk(data); } catch (e) { const l = await logToHCS(ctx, { ...base, event: 'insufficient-data-refusal', reason: String(e.message).slice(0, 120) }); return { status: 'refused', reason: 'insufficient-data', hcs: l }; }
+  // Second agent: the analyst (separate key, ENS name risk.reign-agent.eth) signs an independent risk score; the executor checks the signer against ENS and the score gap before attesting.
+  let analyst = null;
+  if (keys.analyst) {
+    try { const a = await analystSign({ privateKey: keys.analyst.privateKey, data }); const c = await checkAnalyst({ att: a, execRisk: risk }); analyst = { ...c, compact: compact(a, data.fetchedAt) }; }
+    catch (e) { analyst = { ok: false, reason: 'analyst-error: ' + String(e.message).slice(0, 80) }; }
+    if (!analyst.ok) { const cls = /^analyst-score-gap|^analyst-not-the/.test(analyst.reason) ? { event: 'gate-refusal', class: 'analyst-disagreement' } : { event: 'gate-refusal', class: 'availability' }; const l = await logToHCS(ctx, { ...base, event: cls.event, class: cls.class, gate: { reason: analyst.reason } }); return { status: 'refused', reason: analyst.reason, hcs: l }; }
+  }
+  // The analyst's signed score is its own HCS message, written before the executor's attestation (which points to it by seq). Keeps every message under one HCS chunk.
+  let analystLog = null;
+  if (analyst) analystLog = await logToHCS(ctx, { ...base, event: 'analyst-attestation', analyst: analyst.compact });
   const provider = new ethers.JsonRpcProvider('https://testnet.hashio.io/api');
   const wallet = new ethers.Wallet(keys.agent.privateKey, provider);
   const guard = new ethers.Contract(H.guard, ['function proposeAndExecute(address,uint256,bool,uint256,bytes32) returns (bool)', 'function spentToday() view returns (uint256)', 'function lastReset() view returns (uint256)'], wallet);
@@ -43,7 +54,7 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   const reasoningHash = sha(decision.reasoning);
   const decisionHash = sha(JSON.stringify({ target: H.vault, toB: decision.toB, amount: decision.amount, risk: risk.score, reasoningHash }));
   // attestation BEFORE the tx
-  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
+  const pre = await logToHCS(ctx, { ...base, event: 'attestation', model: decision.model, modelRequested: decision.modelRequested, analystSeq: analystLog ? analystLog.seq : null, inputs: risk.inputs, risk: { score: risk.score, components: risk.components, flags: risk.flags }, action: { type: 'rebalance', target: H.vault, amount: String(decision.amount), toB: decision.toB }, policy: { simulated: sim.result, rule: sim.rule }, decisionHash, reasoningHash, ens: { ok: gate.ok, stale: gate.stale, degraded: gate.degraded || null }, windowExpired, clamped: decision.clamped || null });
   let txHash = null, result = sim.result, rule = sim.rule, status = 'skipped';
   if (sim.result === 'allow' || (forceSend && sim.result !== 'hold')) {
     // TOCTOU re-check right before sending: the mandate, caps, allowlist and paused flag are read again.
@@ -61,5 +72,6 @@ export async function runCycle({ dep, keys, policy, forceSend = false, tag = 'cr
   // Each cycle the executor writes its own status record in ENS (allowed by Enhanced Access Control for this one key only). Best effort: it never blocks or fails a cycle.
   let ensStatus = null;
   if (!process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); ensStatus = await writeStatus({ label: 'executor', privateKey: keys.agent.privateKey, text: `${status}/${result} risk ${risk.score} hcs ${post.seq} ${base.ts}` }); } catch (e) { ensStatus = 'not-written: ' + String(e.shortMessage || e.message).slice(0, 60); } }
+  if (analyst?.ok && !process.env.REIGN_NO_ENS_STATUS) { try { const { writeStatus } = await import('./ensfleet.mjs'); await writeStatus({ label: 'risk', privateKey: keys.analyst.privateKey, text: `signed score ${analyst.score} for hcs ${post.seq} ${base.ts}` }); } catch {} }
   return { status, result, rule, risk, decision, txHash, hcsPre: pre, hcsPost: post, dataSource: data.source, ensStatus };
 }

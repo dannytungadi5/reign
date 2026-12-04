@@ -15,6 +15,11 @@ export async function urText(name, key) {
   const data = encodeFunctionData({ abi: parseAbi(['function text(bytes32,string) view returns (string)']), functionName: 'text', args: [namehash(name), key] });
   let err; for (const u of RPCS) { try { const [res] = await createPublicClient({ chain: sepolia, transport: http(u) }).readContract({ address: UR, abi: urAbi, functionName: 'resolve', args: [toHex(packetToBytes(name)), data] }); return dec([{ type: 'string' }], res)[0]; } catch (e) { err = e; } } throw err;
 }
+export async function urAddr(name) {
+  const { packetToBytes } = await import('viem/ens'); const { encodeFunctionData, decodeAbiParameters: dec } = await import('viem');
+  const data = encodeFunctionData({ abi: parseAbi(['function addr(bytes32) view returns (address)']), functionName: 'addr', args: [namehash(name)] });
+  let err; for (const u of RPCS) { try { const [res] = await createPublicClient({ chain: sepolia, transport: http(u) }).readContract({ address: UR, abi: urAbi, functionName: 'resolve', args: [toHex(packetToBytes(name)), data] }); return dec([{ type: 'address' }], res)[0]; } catch (e) { err = e; } } throw err;
+}
 async function rd(fn, args) { let err; for (const u of RPCS) { try { return await createPublicClient({ chain: sepolia, transport: http(u) }).readContract({ address: RESOLVER, abi, functionName: fn, args }); } catch (e) { err = e; } } throw err; }
 const verifyConsent = async (node, chainId, account) => {
   const raw = await rd('data', [node, `accounts[${chainId}][${account.toLowerCase()}]`]);

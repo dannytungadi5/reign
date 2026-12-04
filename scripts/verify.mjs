@@ -137,12 +137,21 @@ const LEGACY_TXS = new Set(['0x943f797daaf35944dcf056ce462d7a841f933a8bd2e8abaab
   for (const [h, n] of Object.entries(reuse)) if (n > 1) console.log('WARNING: decisionHash', h, 'was used by', n, 'executed txs (KNOWN 1:many exception: the two forced live demo sends share one attestation; replay is not blocked by the guard, see README Honest limits)');
   { // replay of the risk score: score must equal round(0.4 vol + 0.3 liq + 0.3 mom) from the logged components, and flags must follow the >65 rule
     let ok = 0, off = 0;
+    { // second agent: each analyst-attestation must recover to the address ENS lists for risk.reign-agent.eth, and the executor attestation must point to it with a score gap <= 2
+      const { payloadFromCompact, ANALYST_NAME, MAX_SCORE_GAP } = await import('../agent/src/analyst.mjs'); const { urAddr } = await import('../agent/src/ensfleet.mjs');
+      const aa = msgs.filter((x) => x.event === 'analyst-attestation' && x.analyst), atts = msgs.filter((x) => x.event === 'attestation'); let okA = 0, badA = 0, linked = 0;
+      if (aa.length) { const ensA = (await urAddr(ANALYST_NAME)).toLowerCase();
+        for (const x of aa) { let who = null; try { who = ethers.verifyMessage(payloadFromCompact(x.analyst), x.analyst.sig).toLowerCase(); } catch {} const att = atts.find((y) => y.analystSeq === x.seq && y.seq > x.seq);
+          if (who === ensA && att && Math.abs(x.analyst.score - att.risk.score) <= MAX_SCORE_GAP) { okA++; linked++; } else { badA++; console.log('ANALYST ATTESTATION NOT VALID/LINKED at seq', x.seq); } } }
+      console.log('risk analyst (risk.reign-agent.eth, separate key): signed attestations', okA, 'valid and linked to an executor attestation,', badA, 'invalid;', atts.length - atts.filter((y) => y.analystSeq).length, 'attestations without an analyst (before the analyst existed, or scripted Tachi scenes)');
+      if (badA) summary.bad += badA;
+    }
     for (const a of msgs.filter((x) => x.event === 'attestation' && x.risk?.components)) { const c = a.risk.components; const sc = Math.round(0.4 * c.vol + 0.3 * c.liq + 0.3 * c.mom); const fl = [c.vol > 65 && 'high-vol', c.liq > 65 && 'thin-liquidity', c.mom > 65 && 'drawdown'].filter(Boolean).join(','); if (Math.abs(sc - a.risk.score) <= 1 && fl === (a.risk.flags || []).join(',')) ok++; else { off++; console.log('RISK REPLAY MISMATCH at seq', a.seq, 'logged', a.risk.score, 'recomputed', sc); } }
     console.log('risk score replay from logged components (inputs are not stored, so the components themselves are not recomputed):', ok, 'consistent,', off, 'inconsistent');
     if (off) summary.bad++;
   }
   { // aborted cycles and duplicate writes
-    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result') cls[x.event] = (cls[x.event] || 0) + 1;
+    const cls = {}; for (const x of msgs) if (x.event && x.event !== 'attestation' && x.event !== 'result' && x.event !== 'analyst-attestation') cls[x.event] = (cls[x.event] || 0) + 1;
     console.log('aborted/refused cycle messages by type:', Object.keys(cls).length ? JSON.stringify(cls) : 'none');
     const seen = {}; let dup = 0; for (const x of msgs) if (x.decisionId && x.event) { const k = x.decisionId + '|' + x.event; if (seen[k]) dup++; seen[k] = 1; }
     console.log('duplicate (decisionId, event) HCS writes:', dup); if (dup) summary.bad++;

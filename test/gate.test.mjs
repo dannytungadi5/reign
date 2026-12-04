@@ -64,3 +64,11 @@ test('classify: availability and RPC disagreement never read as tamper; a real m
   for (const r of ['ens-rpc-disagree', 'hedera-rpc-disagree']) assert.deepEqual(classify(r), { event: 'gate-refusal', class: 'inconsistent' });
   for (const r of ['mismatch', 'limits-mismatch', 'policy-changed-after-deploy']) assert.equal(classify(r).class, 'tamper');
 });
+
+import { readTopic } from '../agent/src/hcs.mjs';
+test('readTopic follows mirror-node pagination past 100 messages and keeps order', async () => {
+  const mk = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => ({ sequence_number: a + i, message: Buffer.from('m' + (a + i)).toString('base64'), consensus_timestamp: '1.' + (a + i) }));
+  const orig = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async (url) => { calls++; return { ok: true, json: async () => (String(url).includes('page2') ? { messages: mk(101, 130), links: { next: null } } : { messages: mk(1, 100), links: { next: '/api/v1/topics/0.0.1/messages?page2' } }) }; };
+  try { const out = await readTopic('0.0.1'); assert.equal(out.length, 130); assert.equal(Number(out[129].seq), 130); assert.equal(calls, 2); } finally { globalThis.fetch = orig; }
+});
